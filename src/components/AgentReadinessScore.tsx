@@ -15,7 +15,7 @@ import {
   Download,
   AlertTriangle,
 } from 'lucide-react';
-import { ReadinessScoreResult } from '@/lib/ai-engine';
+import { ReadinessScoreResult } from '@/lib/readiness';
 
 interface Props {
   score: ReadinessScoreResult;

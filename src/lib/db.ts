@@ -1,4 +1,4 @@
-'use server';
+// Server-only database access layer (not a Next.js 'use server' action endpoint)
 
 import { createClient, createAdminClient, isSupabaseConfigured } from './supabase/server';
 import {

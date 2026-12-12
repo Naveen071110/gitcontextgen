@@ -26,7 +26,7 @@ const RepoWorkspaceView = dynamic(() => import('@/components/RepoWorkspaceView')
 });
 import AgentReadinessScore from '@/components/AgentReadinessScore';
 import BrowserRedirectLoop from '@/components/BrowserRedirectLoop';
-import { calculateReadinessScore, ReadinessScoreResult, ExportFormat } from '@/lib/ai-engine';
+import { calculateReadinessScore, ReadinessScoreResult, ExportFormat } from '@/lib/readiness';
 import {
   Zap,
   Cpu,

@@ -1,11 +1,16 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { parseGitHubUrl, fetchGitHubRepoDetails } from './github';
-import { generateClaudeContext, generateMermaidArchitecture, generateReleaseNotes, calculateReadinessScore, generateContextExport, ExportFormat, generateHeuristicMermaidGraph } from './ai-engine';
+import { generateClaudeContext, generateReleaseNotes, generateContextExport, generateHeuristicMermaidGraph } from './ai-engine';
+import { calculateReadinessScore, ExportFormat } from './readiness';
+import { isTestHarnessEnabled } from './env';
+import { APP_ORIGIN } from './config';
 import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs } from './types';
 import { analyzeCodebase } from './analyzer/engine';
 import {
   getUserProjects,
+  getUserSubscriptionDb,
   getL2CachedAnalysis,
   saveL2CachedAnalysis,
   getProjectById,
@@ -23,10 +28,77 @@ import { auditPackageVulnerabilities } from './integrations/osv';
 import { generateKrokiDiagramUrls } from './integrations/kroki';
 import { auditEcosystemFrameworks } from './integrations/registries';
 import { generateReadinessRadarChartUrl } from './integrations/quickchart';
-import { getLicenseGuardrail } from './integrations/licenses';
 import { createClient } from './supabase/server';
 import { validateRepoCreationLimit, getUserEntitlements } from './entitlements';
 import { buildCondensedAstContext, generateDeepSeekContext, checkAndRecordGitHubFetchLimit, verifyTurnstileToken } from './services/deepseekService';
+
+const VALID_EXPORT_FORMATS = new Set<ExportFormat>([
+  'agents',
+  'claude',
+  'copilot',
+  'cursor',
+  'cursorrules',
+  'legacy_cursor',
+  'replit',
+  'windsurf',
+  'agent_readme',
+  'wordpress',
+]);
+
+const MAX_REPO_URL_CHARS = 300;
+const MAX_TOKEN_CHARS = 300;
+const MAX_ID_CHARS = 128;
+const MAX_REPO_NAME_CHARS = 200;
+const MAX_FILE_TREE_CHARS = 50_000;
+const MAX_README_CHARS = 25_000;
+const MAX_MARKDOWN_CHARS = 200_000;
+const MAX_MERMAID_CHARS = 100_000;
+const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+
+const actionRateLimits = new Map<string, { count: number; expires: number }>();
+
+function checkActionRateLimit(scope: string, key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (actionRateLimits.size > 2000) {
+    for (const [k, v] of actionRateLimits.entries()) {
+      if (v.expires <= now) actionRateLimits.delete(k);
+    }
+  }
+  const mapKey = `${scope}:${key}`;
+  const existing = actionRateLimits.get(mapKey);
+  if (existing && existing.expires > now) {
+    if (existing.count >= maxRequests) return false;
+    existing.count += 1;
+    return true;
+  }
+  actionRateLimits.set(mapKey, { count: 1, expires: now + windowMs });
+  return true;
+}
+
+async function resolveServerIp(fallbackIp?: string): Promise<string> {
+  if (isTestHarnessEnabled() && fallbackIp) {
+    return fallbackIp.slice(0, 128);
+  }
+  try {
+    const hdrs = await headers();
+    const forwarded = hdrs.get('cf-connecting-ip') || hdrs.get('x-forwarded-for')?.split(',')[0]?.trim() || hdrs.get('x-real-ip');
+    if (forwarded) return forwarded.slice(0, 128);
+  } catch {
+    // Non-request context (e.g. unit test script)
+  }
+  return '127.0.0.1';
+}
+
+function isValidNonEmptyString(val: unknown, maxLen: number): val is string {
+  return typeof val === 'string' && val.trim().length > 0 && val.length <= maxLen;
+}
+
+function resolveTierFromStatus(planTier?: string | null, status?: string | null): 'FREE' | 'STARTER' | 'PRO' | 'AGENCY' {
+  if (!planTier || (status && status !== 'active' && status !== 'trialing')) return 'FREE';
+  const normalized = planTier.toUpperCase();
+  if (normalized === 'STARTER' || normalized === 'PRO' || normalized === 'AGENCY') return normalized;
+  return 'FREE';
+}
 
 // Global in-memory cache for analyzed repositories (24-hour TTL with max size limit)
 const analysisCache = new Map<string, { data: RepositoryAnalysisResult; timestamp: number }>();
@@ -52,13 +124,37 @@ export async function analyzeRepositoryAction(
   }
 ): Promise<{ success: boolean; data?: RepositoryAnalysisResult; cached?: boolean; error?: string }> {
   try {
-    if (!repoUrl || typeof repoUrl !== 'string') {
-      return { success: false, error: 'Please enter a valid GitHub repository URL.' };
+    if (!isValidNonEmptyString(repoUrl, MAX_REPO_URL_CHARS)) {
+      return { success: false, error: `Please enter a valid GitHub repository URL (max ${MAX_REPO_URL_CHARS} characters).` };
+    }
+    if (userToken !== undefined && (typeof userToken !== 'string' || userToken.length > MAX_TOKEN_CHARS)) {
+      return { success: false, error: 'Invalid GitHub token format.' };
     }
 
     const parsed = parseGitHubUrl(repoUrl);
     if (!parsed) {
       return { success: false, error: 'Invalid GitHub URL. Format example: https://github.com/owner/repository' };
+    }
+
+    const clientIp = await resolveServerIp(options?.userIp);
+    let resolvedUserId: string | undefined;
+    let resolvedUserTier: 'FREE' | 'STARTER' | 'PRO' | 'AGENCY' = 'FREE';
+
+    if (isTestHarnessEnabled() && options?.userId) {
+      resolvedUserId = options.userId;
+      resolvedUserTier = options.userTier || 'FREE';
+    } else {
+      try {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          resolvedUserId = user.id;
+          const sub = await getUserSubscriptionDb(user.id);
+          resolvedUserTier = resolveTierFromStatus(sub?.tier, sub?.status);
+        }
+      } catch {
+        // Anonymous request in non-auth context
+      }
     }
 
     const cacheKey = `${parsed.owner}/${parsed.repo}`.toLowerCase();
@@ -76,15 +172,14 @@ export async function analyzeRepositoryAction(
     }
 
     // Pre-Fetch Anti-DoS Rate Limiter & Turnstile Guard (protects server GITHUB_TOKEN on cache misses)
-    const clientIp = options?.userIp || '127.0.0.1';
-    if (process.env.NODE_ENV === 'production' && process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY && !userToken && !options?.userId) {
+    if (process.env.NODE_ENV === 'production' && process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY && !userToken && !resolvedUserId) {
       const turnstileCheck = await verifyTurnstileToken(options?.turnstileToken, clientIp);
       if (!turnstileCheck.valid) {
         return { success: false, error: turnstileCheck.reason || 'Bot verification failed. Please retry.' };
       }
     }
 
-    const fetchRateCheck = await checkAndRecordGitHubFetchLimit(clientIp, options?.userId, Boolean(userToken));
+    const fetchRateCheck = await checkAndRecordGitHubFetchLimit(clientIp, resolvedUserId, Boolean(userToken));
     if (!fetchRateCheck.allowed) {
       return {
         success: false,
@@ -158,10 +253,10 @@ export async function analyzeRepositoryAction(
       repoOwner: repoInfo.owner,
       repoName: repoInfo.repo,
       commitSha,
-      userId: options?.userId,
-      userIp: options?.userIp || '127.0.0.1',
+      userId: resolvedUserId,
+      userIp: clientIp,
       condensedAstContext: condensedAst,
-      userTier: options?.userTier,
+      userTier: resolvedUserTier,
       turnstileToken: options?.turnstileToken,
     });
 
@@ -232,7 +327,26 @@ export async function switchExportFormatAction(
   readmeContent?: string
 ): Promise<{ success: boolean; content?: string; error?: string }> {
   try {
-    const content = await generateContextExport(repoName, fileTreeSummary, format, readmeContent);
+    if (!isValidNonEmptyString(repoName, MAX_REPO_NAME_CHARS)) {
+      return { success: false, error: `Invalid repository name (max ${MAX_REPO_NAME_CHARS} characters).` };
+    }
+    if (typeof fileTreeSummary !== 'string' || fileTreeSummary.length > MAX_FILE_TREE_CHARS) {
+      return { success: false, error: `Invalid or oversized file tree summary (max ${MAX_FILE_TREE_CHARS} characters).` };
+    }
+    if (!VALID_EXPORT_FORMATS.has(format)) {
+      return { success: false, error: 'Unsupported export format requested.' };
+    }
+    if (readmeContent !== undefined && (typeof readmeContent !== 'string' || readmeContent.length > MAX_README_CHARS)) {
+      return { success: false, error: `README content exceeds ${MAX_README_CHARS} character limit.` };
+    }
+
+    const clientIp = await resolveServerIp();
+    if (!checkActionRateLimit('switchExport', clientIp, 30, 60_000)) {
+      return { success: false, error: 'Too many format export requests. Please slow down.' };
+    }
+
+    // Use deterministic local synthesis ($0 cost, bounded execution) for interactive format switching
+    const content = await generateContextExport(repoName.trim(), fileTreeSummary, format, readmeContent, undefined, { allowLlm: false });
     return { success: true, content };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to generate context export format.' };
@@ -248,6 +362,9 @@ export async function getUserProjectsAction(): Promise<{ success: boolean; data?
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!checkActionRateLimit('getUserProjects', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
     const projects = await getUserProjects(user.id);
     return { success: true, data: projects };
   } catch (err: any) {
@@ -257,10 +374,16 @@ export async function getUserProjectsAction(): Promise<{ success: boolean; data?
 
 export async function getProjectAction(projectId: string): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
+    if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    const project = await getProjectById(projectId, user.id);
+    if (!checkActionRateLimit('getProject', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const project = await getProjectById(projectId.trim(), user.id);
     if (!project) return { success: false, error: 'Project not found or access denied.' };
     return { success: true, data: project };
   } catch (err: any) {
@@ -270,10 +393,16 @@ export async function getProjectAction(projectId: string): Promise<{ success: bo
 
 export async function getDocAssetsAction(projectId: string): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
+    if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    const assets = await getDocAssets(projectId, user.id);
+    if (!checkActionRateLimit('getDocAssets', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const assets = await getDocAssets(projectId.trim(), user.id);
     return { success: true, data: assets };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to load document assets.' };
@@ -282,7 +411,18 @@ export async function getDocAssetsAction(projectId: string): Promise<{ success: 
 
 export async function getReleasesAction(projectId: string): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
-    const releases = await getReleases(projectId);
+    if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!checkActionRateLimit('getReleases', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const project = await getProjectById(projectId.trim(), user.id);
+    if (!project) return { success: false, error: 'Project not found or access denied.' };
+    const releases = await getReleases(projectId.trim());
     return { success: true, data: releases };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to load releases.' };
@@ -301,11 +441,39 @@ export async function saveProjectAction(payload: {
   analysis_results?: AnalyzedCodebaseOutputs;
 }): Promise<{ success: boolean; projectId?: string; slug?: string; project?: Project; error?: string }> {
   try {
+    if (!payload || typeof payload !== 'object') {
+      return { success: false, error: 'Invalid payload.' };
+    }
+    if (!isValidNonEmptyString(payload.repoUrl, MAX_REPO_URL_CHARS)) {
+      return { success: false, error: `Invalid repository URL (max ${MAX_REPO_URL_CHARS} characters).` };
+    }
+    if (typeof payload.contextMarkdown !== 'string' || payload.contextMarkdown.length > MAX_MARKDOWN_CHARS) {
+      return { success: false, error: `Context markdown exceeds ${MAX_MARKDOWN_CHARS} character limit.` };
+    }
+    if (typeof payload.mermaidArchitecture !== 'string' || payload.mermaidArchitecture.length > MAX_MERMAID_CHARS) {
+      return { success: false, error: `Mermaid architecture exceeds ${MAX_MERMAID_CHARS} character limit.` };
+    }
+    if (payload.repoName !== undefined && (typeof payload.repoName !== 'string' || payload.repoName.length > MAX_REPO_NAME_CHARS)) {
+      return { success: false, error: `Repository name exceeds ${MAX_REPO_NAME_CHARS} character limit.` };
+    }
+    if (payload.brandingColor !== undefined && (typeof payload.brandingColor !== 'string' || !HEX_COLOR_REGEX.test(payload.brandingColor))) {
+      return { success: false, error: 'Invalid branding color format.' };
+    }
+
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
 
     if (authError || !user) {
       return { success: false, error: 'Unauthorized: You must be signed in with GitHub to save a workspace.' };
+    }
+
+    if (!checkActionRateLimit('saveProject', user.id, 15, 60_000)) {
+      return { success: false, error: 'Too many save requests. Please wait a moment.' };
+    }
+
+    const parsed = parseGitHubUrl(payload.repoUrl);
+    if (!parsed) {
+      return { success: false, error: 'Invalid GitHub repository URL.' };
     }
 
     // Enforce tier repository creation limits (Starter: 1, Pro: 5, Agency: Unlimited)
@@ -314,16 +482,15 @@ export async function saveProjectAction(payload: {
       return { success: false, error: limitCheck.error || 'Plan limit exceeded. Please upgrade your plan.' };
     }
 
-    const parsed = parseGitHubUrl(payload.repoUrl);
-    const repoName = payload.repoName || (parsed ? parsed.repo : 'my-repo');
+    const repoName = (payload.repoName || parsed.repo || 'my-repo').trim();
     const slug = (repoName + '-' + Math.random().toString(36).substring(2, 6)).toLowerCase();
 
     const project = await createProject({
       user_id: user.id,
       repo_name: repoName,
-      repo_url: payload.repoUrl,
+      repo_url: `https://github.com/${parsed.owner}/${parsed.repo}`,
       slug,
-      status: payload.status || 'completed',
+      status: payload.status === 'analyzing' || payload.status === 'failed' ? payload.status : 'completed',
       analysis_results: payload.analysis_results,
       branding_color: payload.brandingColor || '#6366f1',
       audience_tone: 'technical',
@@ -350,6 +517,23 @@ export async function createAndAnalyzeProjectAction(payload: {
   diagnostic?: string;
 }> {
   try {
+    if (!payload || typeof payload !== 'object') {
+      return { success: false, error: 'Invalid payload.', diagnostic: 'Request body must be a valid object.' };
+    }
+    if (!isValidNonEmptyString(payload.repoUrl, MAX_REPO_URL_CHARS)) {
+      return {
+        success: false,
+        error: `Please enter a valid GitHub repository URL (max ${MAX_REPO_URL_CHARS} characters).`,
+        diagnostic: 'Repository URL is missing or exceeds maximum allowed length.',
+      };
+    }
+    if (payload.userToken !== undefined && (typeof payload.userToken !== 'string' || payload.userToken.length > MAX_TOKEN_CHARS)) {
+      return { success: false, error: 'Invalid GitHub token format.', diagnostic: 'Token exceeds allowed length.' };
+    }
+    if (payload.brandingColor !== undefined && (typeof payload.brandingColor !== 'string' || !HEX_COLOR_REGEX.test(payload.brandingColor))) {
+      return { success: false, error: 'Invalid branding color format.', diagnostic: 'Color must be a 6-digit hex string.' };
+    }
+
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -361,11 +545,11 @@ export async function createAndAnalyzeProjectAction(payload: {
       };
     }
 
-    if (!payload.repoUrl || typeof payload.repoUrl !== 'string') {
+    if (!checkActionRateLimit('createAndAnalyze', user.id, 10, 60_000)) {
       return {
         success: false,
-        error: 'Please enter a valid GitHub repository URL.',
-        diagnostic: 'Repository URL is required and cannot be empty.',
+        error: 'Rate limit exceeded. Please wait before creating another workspace.',
+        diagnostic: 'Too many repository analysis requests for this account.',
       };
     }
 
@@ -513,6 +697,10 @@ export async function getUserEntitlementsAction(): Promise<{
   error?: string;
 }> {
   try {
+    const clientIp = await resolveServerIp();
+    if (!checkActionRateLimit('entitlements', clientIp, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
@@ -528,6 +716,9 @@ export async function getUserEntitlementsAction(): Promise<{
 
 export async function deleteProjectAction(projectId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -535,12 +726,17 @@ export async function deleteProjectAction(projectId: string): Promise<{ success:
       return { success: false, error: 'Unauthorized: Please sign in to delete workspaces.' };
     }
 
-    const existingProject = await getProjectById(projectId, user.id);
+    if (!checkActionRateLimit('deleteProject', user.id, 20, 60_000)) {
+      return { success: false, error: 'Too many delete requests. Please wait a moment.' };
+    }
+
+    const cleanProjectId = projectId.trim();
+    const existingProject = await getProjectById(cleanProjectId, user.id);
     if (!existingProject || existingProject.user_id !== user.id) {
       return { success: false, error: 'Forbidden: You do not have permission to delete this workspace.' };
     }
 
-    const deleted = await deleteProjectDb(projectId, user.id);
+    const deleted = await deleteProjectDb(cleanProjectId, user.id);
     if (!deleted) {
       return { success: false, error: 'Failed to delete workspace or access denied.' };
     }
@@ -560,6 +756,22 @@ export async function publishReleaseAction(payload: {
   audienceTone?: 'technical' | 'marketing';
 }): Promise<{ success: boolean; releaseId?: string; error?: string }> {
   try {
+    if (!payload || typeof payload !== 'object') {
+      return { success: false, error: 'Invalid payload.' };
+    }
+    if (!isValidNonEmptyString(payload.projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
+    if (!isValidNonEmptyString(payload.versionTag, 64)) {
+      return { success: false, error: 'Version tag is required (max 64 characters).' };
+    }
+    if (payload.commitSummary !== undefined && (typeof payload.commitSummary !== 'string' || payload.commitSummary.length > 2000)) {
+      return { success: false, error: 'Commit summary exceeds 2000 character limit.' };
+    }
+    if (payload.diffSummary !== undefined && (typeof payload.diffSummary !== 'string' || payload.diffSummary.length > 10_000)) {
+      return { success: false, error: 'Diff summary exceeds 10000 character limit.' };
+    }
+
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -567,7 +779,11 @@ export async function publishReleaseAction(payload: {
       return { success: false, error: 'Unauthorized: Please sign in to publish releases.' };
     }
 
-    const project = await getProjectById(payload.projectId, user.id);
+    if (!checkActionRateLimit('publishRelease', user.id, 10, 60_000)) {
+      return { success: false, error: 'Too many release publish requests. Please wait a moment.' };
+    }
+
+    const project = await getProjectById(payload.projectId.trim(), user.id);
     if (!project) {
       return { success: false, error: 'Project workspace not found.' };
     }
@@ -608,7 +824,7 @@ export async function publishReleaseAction(payload: {
             <div style="background: #171717; padding: 16px; border-radius: 8px; font-family: monospace; white-space: pre-wrap;">
               ${escapeHtmlText(generatedNotes)}
             </div>
-            <p style="margin-top: 16px;"><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com'}/p/${encodeURIComponent(project.slug)}" style="color: #6366f1;">View Showcase Changelog →</a></p>
+            <p style="margin-top: 16px;"><a href="${APP_ORIGIN}/p/${encodeURIComponent(project.slug)}" style="color: #6366f1;">View Showcase Changelog →</a></p>
           </div>`,
         }).catch((e: unknown) => console.error(`Failed to send email to subscriber [ID: ${sub.id}]:`, e));
       }
@@ -628,18 +844,27 @@ export async function addSubscriberAction(
   email: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid project ID.' };
+    }
+    const cleanProjectId = projectId.trim();
+    const cleanEmail = (typeof email === 'string' ? email : '').trim().toLowerCase();
     if (!cleanEmail || cleanEmail.length > 254 || !EMAIL_REGEX.test(cleanEmail)) {
       return { success: false, error: 'Please enter a valid email address.' };
     }
 
-    const project = await getProjectById(projectId);
+    const clientIp = await resolveServerIp();
+    if (!checkActionRateLimit('addSubscriberIp', clientIp, 10, 60_000)) {
+      return { success: false, error: 'Too many subscription requests. Please try again in a moment.' };
+    }
+
+    const project = await getProjectById(cleanProjectId);
     if (!project) {
       return { success: false, error: 'Target workspace not found.' };
     }
 
     const now = Date.now();
-    const rateKey = projectId;
+    const rateKey = cleanProjectId;
     const entry = subscriberRateLimit.get(rateKey);
     if (entry && entry.expires > now) {
       if (entry.count >= 5) {
@@ -650,7 +875,7 @@ export async function addSubscriberAction(
       subscriberRateLimit.set(rateKey, { count: 1, expires: now + 60000 });
     }
 
-    await addSubscriberDb(projectId, cleanEmail);
+    await addSubscriberDb(cleanProjectId, cleanEmail);
     return { success: true };
   } catch (err: unknown) {
     console.error('Error adding subscriber:', err);

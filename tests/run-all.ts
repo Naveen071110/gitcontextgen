@@ -16,6 +16,7 @@ const suites = [
   { name: 'Phase 8: Excel (.xlsx) & CSV Export Utilities', file: 'tests/export-utility.test.ts' },
   { name: 'Phase 9: MCP Persistent Agent Memory Engine & Mutex Referee', file: 'tests/mcp-memory-engine.test.ts' },
   { name: 'Phase 10: DeepSeek Cost-Guardrail & Anti-Abuse Engine', file: 'tests/deepseek-guardrail.test.ts' },
+  { name: 'Phase 11: Pre-Launch Security Regression & Isolation', file: 'tests/security-regression.test.ts' },
 ];
 
 console.log('='.repeat(78));

@@ -2,11 +2,12 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { ShieldCheck, Lock, EyeOff, Server, ArrowLeft } from 'lucide-react';
+import { SUPPORT_EMAIL } from '@/lib/config';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy | GitContextGen',
-  description: 'GitContextGen privacy commitments: zero-retention code analysis, automated secret redaction, and local-first memory.',
+  description: 'GitContextGen privacy commitments: transient source analysis, 12-hour database result caching, secret scrubbing, and local-first MCP memory.',
 };
 
 export default function PrivacyPage() {
@@ -33,21 +34,24 @@ export default function PrivacyPage() {
                 Privacy Policy
               </h1>
               <p className="text-xs text-zinc-400 font-mono mt-1">
-                Last updated: October 27, 2026 • Effective immediately
+                Last updated: December 12, 2026 • Effective immediately
               </p>
             </div>
           </div>
 
           <section className="space-y-4 text-sm text-zinc-300 leading-relaxed font-sans">
             <h2 className="text-lg font-bold text-white font-mono flex items-center gap-2">
-              <EyeOff className="w-4 h-4 text-cyan-400" /> 1. Zero-Retention Code Philosophy
+              <EyeOff className="w-4 h-4 text-cyan-400" /> 1. Data Processing, Caching &amp; Persistence
             </h2>
             <p>
-              GitContextGen is engineered under a strict <strong>Zero-Retention</strong> architecture. When you analyze a public or private GitHub repository, our analysis engines process the repository manifests, file tree topology, and metadata in transient memory to extract architectural rules (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>).
+              GitContextGen processes public GitHub repositories by fetching repository manifests, file tree topology, README files, and recent commit metadata to synthesize structured context rules (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>).
             </p>
-            <p>
-              We do <strong>not</strong> clone your complete repository source files to permanent disk storage, nor do we use your proprietary codebase, intellectual property, or code logic to train public or proprietary machine learning models.
-            </p>
+            <ul className="list-disc pl-6 space-y-1.5 text-xs text-zinc-400 font-mono">
+              <li><strong>12-Hour Analysis Cache:</strong> Computed repository analysis results are cached for 12 hours in our database (<code className="text-zinc-300">cache_store</code>) to avoid redundant upstream API requests.</li>
+              <li><strong>Saved Workspaces:</strong> When signed in, workspaces you explicitly save (<code className="text-zinc-300">projects</code> and <code className="text-zinc-300">doc_assets</code>) persist in your account database until you delete them from your dashboard.</li>
+              <li><strong>GitHub OAuth Scope:</strong> Authentication requests only <code className="text-cyan-300">read:user</code> (profile identity). We do not request private repository access or repository write permissions during sign-in.</li>
+              <li><strong>No Model Training:</strong> We do not clone full repositories to persistent disk archives, nor do we use your data to train ML models.</li>
+            </ul>
           </section>
 
           <section className="space-y-4 text-sm text-zinc-300 leading-relaxed font-sans">
@@ -55,7 +59,7 @@ export default function PrivacyPage() {
               <Lock className="w-4 h-4 text-amber-400" /> 2. Automated Secret Scrubbing
             </h2>
             <p>
-              Prior to passing structural signatures or code manifests through deterministic parsers or LLM accelerators, our AST scanner applies deterministic regex redaction filters (<code className="text-amber-300">safeSanitizeSecrets</code>) targeting 12+ classes of high-entropy credentials:
+              Prior to passing structural signatures or code manifests through deterministic parsers or AI synthesis, our AST scanner applies regex redaction filters targeting 12+ classes of high-entropy credentials:
             </p>
             <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
               <li>Stripe Live &amp; Test Secret Keys</li>
@@ -66,7 +70,7 @@ export default function PrivacyPage() {
               <li>Database Connection Strings (<code className="text-zinc-300">postgres://</code>, <code className="text-zinc-300">mongodb://</code>)</li>
             </ul>
             <p>
-              Any identified secret is immediately replaced with <code className="text-rose-400 font-mono">[REDACTED_SECRET]</code> in memory before any downstream processing occurs.
+              Any identified secret is immediately replaced with <code className="text-rose-400 font-mono">[REDACTED_SECRET]</code> before downstream processing occurs.
             </p>
           </section>
 
@@ -75,17 +79,25 @@ export default function PrivacyPage() {
               <Server className="w-4 h-4 text-indigo-400" /> 3. Local-First SQLite MCP Memory
             </h2>
             <p>
-              Our Model Context Protocol (MCP) server stores memory locally on your machine at <code className="text-indigo-300 font-mono">.gitcontextgen/memory.db</code> using a local SQLite driver. Your persistent agent memories, tool conventions, and architectural notes never leave your local development environment unless explicitly configured by your team.
+              Our Model Context Protocol (MCP) server stores memory locally on your machine at <code className="text-indigo-300 font-mono">.gitcontextgen/memory.db</code> using a local SQLite driver. Your local persistent agent memories and conventions remain in your local development environment.
             </p>
           </section>
 
           <section className="space-y-4 text-sm text-zinc-300 leading-relaxed font-sans">
             <h2 className="text-lg font-bold text-white font-mono">
-              4. Payment Processing &amp; Billing
+              4. Third-Party Infrastructure &amp; Processors
             </h2>
             <p>
-              All billing transactions and subscriptions are securely processed by our merchant partner <strong>Dodo Payments</strong>. GitContextGen does not store or process your credit card numbers, CVVs, or primary bank details.
+              Depending on the features used, limited request metadata or redacted repository summaries are processed by:
             </p>
+            <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
+              <li><strong>GitHub:</strong> OAuth user authentication (<code className="text-zinc-300">read:user</code>) and public repository metadata retrieval.</li>
+              <li><strong>DeepSeek:</strong> Optional AI architectural synthesis using sanitized, token-capped AST summaries.</li>
+              <li><strong>Supabase:</strong> Authentication sessions, saved workspaces, and 12-hour analysis cache storage.</li>
+              <li><strong>Cloudflare:</strong> Edge hosting, request routing, and Turnstile bot verification.</li>
+              <li><strong>Resend (when enabled):</strong> Transactional release notification email delivery if changelog subscriptions are active.</li>
+              <li><strong>Dodo Payments (post-MVP when enabled):</strong> Payment checkout and subscription billing; GitContextGen never stores card numbers or bank details.</li>
+            </ul>
           </section>
 
           <section className="space-y-4 text-sm text-zinc-300 leading-relaxed font-sans">
@@ -93,7 +105,18 @@ export default function PrivacyPage() {
               5. Contact &amp; Data Deletion Requests
             </h2>
             <p>
-              You may request immediate deletion of your account metadata and generated project snapshots at any time by emailing us at <a href="mailto:support@gitcontextgen.com" className="text-cyan-400 underline underline-offset-4">support@gitcontextgen.com</a>.
+              You can delete saved project workspaces directly from your dashboard at any time. For account metadata or deletion requests,{' '}
+              {SUPPORT_EMAIL ? (
+                <>
+                  email us at{' '}
+                  <a href={`mailto:${SUPPORT_EMAIL}`} className="text-cyan-400 underline underline-offset-4">
+                    {SUPPORT_EMAIL}
+                  </a>
+                  .
+                </>
+              ) : (
+                <>please contact the site administrator via our official support channel.</>
+              )}
             </p>
           </section>
         </div>

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { FileText, ArrowLeft, CheckCircle2, AlertCircle } from 'lucide-react';
+import { APP_HOST, SUPPORT_EMAIL } from '@/lib/config';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -43,7 +44,7 @@ export default function TermsPage() {
               <CheckCircle2 className="w-4 h-4 text-emerald-400" /> 1. Acceptance of Terms
             </h2>
             <p>
-              By accessing GitContextGen (available at <code className="text-cyan-300">gitcontextgen.com</code> or our official MCP tools), you agree to be bound by these Terms of Service and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing this service.
+              By accessing GitContextGen (available at <code className="text-cyan-300">{APP_HOST}</code> or our official MCP tools), you agree to be bound by these Terms of Service and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing this service.
             </p>
           </section>
 
@@ -52,7 +53,7 @@ export default function TermsPage() {
               <CheckCircle2 className="w-4 h-4 text-emerald-400" /> 2. License Grant &amp; Intellectual Property
             </h2>
             <p>
-              GitContextGen grants you a revocable, non-exclusive, non-transferable license to access our platform, MCP servers, and CLI tools in accordance with your purchased subscription plan (<code className="text-zinc-200 font-mono">STARTER</code>, <code className="text-zinc-200 font-mono">PRO</code>, or <code className="text-zinc-200 font-mono">AGENCY</code>).
+              GitContextGen grants you a revocable, non-exclusive, non-transferable license to access our platform, MCP servers, and CLI tools in accordance with your active tier (<code className="text-zinc-200 font-mono">FREE</code>, or paid tiers once available).
             </p>
             <p>
               All AI-synthesized rule artifacts, architecture maps, and documentation dossiers generated from your repositories (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>, executive <code className="text-emerald-300">.xlsx</code> workbooks) are your <strong>100% exclusive intellectual property</strong> with unrestricted commercial usage rights.
@@ -69,7 +70,13 @@ export default function TermsPage() {
             <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
               <li><strong>Billing Cycles:</strong> Monthly subscriptions renew automatically every 30 days; annual subscriptions renew every 365 days until cancelled.</li>
               <li><strong>Cancellation:</strong> You may cancel your subscription at any time via your self-service Customer Billing Portal. Access remains active through the end of your prepaid period.</li>
-              <li><strong>Refund Policy:</strong> If you are dissatisfied with GitContextGen within 14 days of purchase, contact <a href="mailto:support@gitcontextgen.com" className="text-cyan-400 underline">support@gitcontextgen.com</a> for a full refund.</li>
+              <li><strong>Refund Policy:</strong> If you are dissatisfied with a paid subscription within 14 days of purchase,{' '}
+                {SUPPORT_EMAIL ? (
+                  <>contact <a href={`mailto:${SUPPORT_EMAIL}`} className="text-cyan-400 underline">{SUPPORT_EMAIL}</a> for a full refund.</>
+                ) : (
+                  <>contact our support team via our official support channel for a full refund.</>
+                )}
+              </li>
             </ul>
           </section>
 
@@ -101,7 +108,12 @@ export default function TermsPage() {
               6. Governing Law &amp; Inquiries
             </h2>
             <p>
-              These terms are governed by the laws of India and applicable international digital commerce standards. For legal questions or support, email <a href="mailto:support@gitcontextgen.com" className="text-cyan-400 underline underline-offset-4">support@gitcontextgen.com</a>.
+              These terms are governed by the laws of India and applicable international digital commerce standards.{' '}
+              {SUPPORT_EMAIL ? (
+                <>For legal questions or support, email <a href={`mailto:${SUPPORT_EMAIL}`} className="text-cyan-400 underline underline-offset-4">{SUPPORT_EMAIL}</a>.</>
+              ) : (
+                <>For legal questions or support, please reach out through our official support channel.</>
+              )}
             </p>
           </section>
         </div>

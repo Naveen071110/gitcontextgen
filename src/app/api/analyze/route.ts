@@ -148,10 +148,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const token = body.token || body.userToken;
     const clientMeta = await extractClientMetadata(req, body);
     const result = await withTimeout(
-      analyzeRepositoryAction(targetUrl, token, clientMeta),
+      analyzeRepositoryAction(targetUrl, undefined, clientMeta),
       35_000,
       'GitHub took too long to respond. Please try the analysis again.'
     );

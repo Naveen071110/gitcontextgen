@@ -201,14 +201,11 @@ export default function HeroSection() {
       setIsCachedResult(false);
       setCacheAgeText('');
       setLoadingStep('2/3 Fetching GitHub Tree & Manifests...');
-      const supabase = createClient();
-      const { data: sessionData } = await supabase.auth.getSession();
-      const userToken = sessionData?.session?.provider_token || undefined;
 
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: urlToFetch, token: userToken }),
+        body: JSON.stringify({ url: urlToFetch }),
         signal: controller.signal,
       });
 
@@ -520,9 +517,9 @@ export default function HeroSection() {
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-red-950 border border-red-800 text-red-400 font-semibold">
                       {isPrivateOrNotFound
-                        ? 'Auth Required'
+                        ? 'Public Only'
                         : isRateLimited
-                        ? '403 Rate Limited'
+                        ? 'Rate Limited'
                         : isTimeout
                         ? 'Gateway Timeout'
                         : 'Validation Error'}
@@ -530,9 +527,9 @@ export default function HeroSection() {
                   </div>
                   <p className="text-xs text-zinc-300 leading-relaxed">
                     {isPrivateOrNotFound
-                      ? 'This repository may be private, require authenticated read permissions, or does not exist. Sign in with GitHub to access your private repositories.'
+                      ? "Private repositories aren't supported yet, or this repository does not exist. Please check the URL and make sure the repository is public."
                       : isRateLimited
-                      ? 'The public unauthenticated GitHub API limit (60 req/hr) was reached. Sign in with GitHub to unlock 5,000 req/hr, or retry after a moment.'
+                      ? 'The GitHub API rate limit was reached. Cached repositories load immediately; please retry uncached repositories after a moment.'
                       : isTimeout
                       ? 'GitHub tree streams exceeded the 45-second execution budget. Very large repositories may need to be retried.'
                       : isInvalidUrl
@@ -543,15 +540,6 @@ export default function HeroSection() {
               </div>
 
               <div className="flex items-center gap-2 justify-end pt-2 border-t border-zinc-800/80 flex-wrap">
-                {isPrivateOrNotFound && (
-                  <Link
-                    href={`/auth/login?save_url=${encodeURIComponent(repoUrl)}&next=/`}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#238636] hover:bg-[#2ea043] text-white font-mono text-xs font-bold transition flex items-center gap-1.5 shadow-md cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-400"
-                  >
-                    <GithubIcon className="w-3.5 h-3.5" />
-                    <span>Sign in with GitHub</span>
-                  </Link>
-                )}
                 <button
                   type="button"
                   onClick={() => handleAnalyze(undefined, repoUrl)}

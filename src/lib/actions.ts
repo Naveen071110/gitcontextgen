@@ -172,14 +172,14 @@ export async function analyzeRepositoryAction(
     }
 
     // Pre-Fetch Anti-DoS Rate Limiter & Turnstile Guard (protects server GITHUB_TOKEN on cache misses)
-    if (process.env.NODE_ENV === 'production' && process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY && !userToken && !resolvedUserId) {
+    if (process.env.NODE_ENV === 'production' && process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY && !resolvedUserId) {
       const turnstileCheck = await verifyTurnstileToken(options?.turnstileToken, clientIp);
       if (!turnstileCheck.valid) {
         return { success: false, error: turnstileCheck.reason || 'Bot verification failed. Please retry.' };
       }
     }
 
-    const fetchRateCheck = await checkAndRecordGitHubFetchLimit(clientIp, resolvedUserId, Boolean(userToken));
+    const fetchRateCheck = await checkAndRecordGitHubFetchLimit(clientIp, resolvedUserId, false);
     if (!fetchRateCheck.allowed) {
       return {
         success: false,
@@ -187,7 +187,8 @@ export async function analyzeRepositoryAction(
       };
     }
 
-    const repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo, userToken);
+    void userToken;
+    const repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo);
 
     const [contextMarkdown, vulnSummary, frameworkInsights] = await Promise.all([
       generateClaudeContext(
@@ -577,20 +578,20 @@ export async function createAndAnalyzeProjectAction(payload: {
     // Fetch repository details from GitHub API with graceful diagnostics
     let repoInfo;
     try {
-      repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo, payload.userToken);
+      repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo);
     } catch (ghErr: any) {
       const errMsg = ghErr?.message || '';
-      const isPrivateOrNotFound = errMsg.includes('404') || errMsg.includes('Not Found') || errMsg.includes('private');
-      const isRateLimit = errMsg.includes('403') || errMsg.includes('rate limit');
+      const isPrivateOrNotFound = errMsg.includes('404') || errMsg.includes('Not Found') || errMsg.includes('private') || errMsg.includes('Private repositories');
+      const isRateLimit = errMsg.includes('403') || errMsg.includes('429') || errMsg.includes('rate limit');
 
       let diagnostic = 'Failed to fetch repository from GitHub.';
       let userError = errMsg;
       if (isPrivateOrNotFound) {
-        userError = 'Private repository detected. Please check permissions.';
-        diagnostic = 'Private repository detected or repository not found. Please verify your repository permissions or connect a GitHub account with read access.';
+        userError = "Private repositories aren't supported yet, or this repository does not exist.";
+        diagnostic = "Private repositories aren't supported yet. Please verify the repository is public and exists on GitHub.";
       } else if (isRateLimit) {
         userError = 'GitHub API rate limit exceeded. Please try again shortly.';
-        diagnostic = 'GitHub API rate limit reached. Authenticate with a personal access token for higher limits.';
+        diagnostic = 'GitHub API rate limit reached. Cached repositories load without hitting GitHub; please retry shortly.';
       }
 
       return {

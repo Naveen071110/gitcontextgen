@@ -174,9 +174,9 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
             </p>
             <p className="text-xs text-[#8b949e] leading-relaxed">
               {isPrivateOrNotFound
-                ? 'This repository may be private, require OAuth permissions, or not exist on GitHub. Sign in with GitHub to access your private repositories.'
+                ? "Private repositories aren't supported yet, or this repository does not exist on GitHub."
                 : isRateLimited
-                ? 'Unauthenticated GitHub API rate limits reached (60 req/hr). Sign in with GitHub to increase limits to 5,000 req/hr, or wait a few minutes.'
+                ? 'GitHub API rate limit reached. Cached analyses remain available; please retry in a few minutes.'
                 : isTimeout
                 ? 'The repository took longer than 45 seconds to scan. This can happen with extremely large repositories or upstream GitHub latency. Please try again.'
                 : isInvalidUrl
@@ -187,24 +187,13 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
 
           {/* Action Buttons */}
           <div className="space-y-3 pt-2">
-            {isPrivateOrNotFound ? (
-              <Link
-                href={`/auth/login?save_owner=${owner}&save_repo=${repo}&next=/${owner}/${repo}`}
-                className="w-full py-3 px-4 rounded-xl bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs flex items-center justify-center gap-2 transition shadow-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
-              >
-                <GitHubBrandIcon className="w-4 h-4" />
-                <span>Sign in with GitHub</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            ) : (
-              <button
-                onClick={() => fetchRepoAnalysis(true)}
-                className="w-full py-3 px-4 rounded-xl bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-lg focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Retry Analysis</span>
-              </button>
-            )}
+            <button
+              onClick={() => fetchRepoAnalysis(true)}
+              className="w-full py-3 px-4 rounded-xl bg-[#238636] hover:bg-[#2ea043] text-white font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer shadow-lg focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Retry Analysis</span>
+            </button>
 
             <Link
               href="/"

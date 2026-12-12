@@ -28,7 +28,7 @@ export default function SignupPage() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'github',
         options: {
-          scopes: 'read:user repo',
+          scopes: 'read:user',
           redirectTo: callbackUrl.toString(),
         },
       });

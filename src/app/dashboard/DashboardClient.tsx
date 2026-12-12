@@ -67,7 +67,6 @@ export default function DashboardPage() {
   const [diagnostic, setDiagnostic] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
-  const [userToken, setUserToken] = useState<string | undefined>(undefined);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
 
   useEffect(() => {
@@ -85,11 +84,6 @@ export default function DashboardPage() {
         const localCached = getStoredProjects(data.user.id);
         if (localCached.length > 0) {
           setProjects(localCached);
-        }
-
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData?.session?.provider_token) {
-          setUserToken(sessionData.session.provider_token);
         }
 
         // Load projects from server and merge with local storage
@@ -139,7 +133,6 @@ export default function DashboardPage() {
     try {
       const res = await createAndAnalyzeProjectAction({
         repoUrl: newRepoUrl.trim(),
-        userToken,
       });
 
       if (res.success && res.project) {

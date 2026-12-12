@@ -163,6 +163,7 @@ export async function fetchGitHubRepoDetails(
   repo: string,
   userToken?: string
 ): Promise<FetchRepoDetailsResult> {
+  void userToken;
   if (!isValidGitHubOwner(owner) || !isValidGitHubRepo(repo)) {
     throw new Error('Invalid GitHub repository owner or name.');
   }
@@ -175,7 +176,8 @@ export async function fetchGitHubRepoDetails(
     'Accept': 'application/vnd.github.v3+json',
   };
 
-  const activeToken = userToken || process.env.GITHUB_TOKEN;
+  // Public repository data is fetched strictly with the server-side GITHUB_TOKEN
+  const activeToken = process.env.GITHUB_TOKEN;
   if (activeToken) {
     headers['Authorization'] = `Bearer ${activeToken}`;
   }
@@ -188,10 +190,10 @@ export async function fetchGitHubRepoDetails(
 
   if (!repoRes.ok) {
     if (repoRes.status === 404) {
-      throw new Error(`Repository "${owner}/${repo}" was not found or is private.`);
+      throw new Error(`Private repositories aren't supported yet, or "${owner}/${repo}" was not found.`);
     }
-    if (repoRes.status === 403) {
-      throw new Error(`GitHub API rate limit exceeded. Please try again in a few minutes or configure GITHUB_TOKEN.`);
+    if (repoRes.status === 403 || repoRes.status === 429) {
+      throw new Error(`GitHub API rate limit exceeded (${repoRes.status}). Please retry in a few minutes.`);
     }
     throw new Error(`Failed to fetch repository information (HTTP ${repoRes.status}).`);
   }
@@ -216,6 +218,8 @@ export async function fetchGitHubRepoDetails(
   if (treeRes.ok) {
     const treeData = await treeRes.json();
     fileTree = (treeData.tree || []) as GitHubFile[];
+  } else if (treeRes.status === 403 || treeRes.status === 429) {
+    throw new Error(`GitHub API rate limit exceeded (${treeRes.status}). Please retry in a few minutes.`);
   }
 
   // Filter out noisy directories

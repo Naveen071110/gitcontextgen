@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { changelogEnabled } from '@/lib/env';
 import { generateReleaseNotes } from '@/lib/ai-engine';
 import { getProjectById, addReleaseDb, getSubscribers } from '@/lib/db';
 import { sendBroadcastEmail } from '@/lib/resend';
@@ -58,6 +59,10 @@ function checkAndRecordDelivery(deliveryId: string | null): boolean {
 }
 
 export async function POST(request: Request) {
+  if (!changelogEnabled()) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
   try {
     const url = new URL(request.url);
     const projectId = url.searchParams.get('project_id');

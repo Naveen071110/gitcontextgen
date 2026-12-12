@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { parseGitHubUrl, fetchGitHubRepoDetails } from './github';
 import { generateClaudeContext, generateReleaseNotes, generateContextExport, generateHeuristicMermaidGraph } from './ai-engine';
 import { calculateReadinessScore, ExportFormat } from './readiness';
-import { isTestHarnessEnabled } from './env';
+import { isTestHarnessEnabled, changelogEnabled } from './env';
 import { APP_ORIGIN } from './config';
 import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs } from './types';
 import { analyzeCodebase } from './analyzer/engine';
@@ -412,6 +412,9 @@ export async function getDocAssetsAction(projectId: string): Promise<{ success: 
 
 export async function getReleasesAction(projectId: string): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
+    if (!changelogEnabled()) {
+      return { success: false, error: 'Changelog features are disabled.' };
+    }
     if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
       return { success: false, error: 'Invalid project ID.' };
     }
@@ -757,6 +760,9 @@ export async function publishReleaseAction(payload: {
   audienceTone?: 'technical' | 'marketing';
 }): Promise<{ success: boolean; releaseId?: string; error?: string }> {
   try {
+    if (!changelogEnabled()) {
+      return { success: false, error: 'Changelog features are disabled.' };
+    }
     if (!payload || typeof payload !== 'object') {
       return { success: false, error: 'Invalid payload.' };
     }
@@ -845,6 +851,9 @@ export async function addSubscriberAction(
   email: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!changelogEnabled()) {
+      return { success: false, error: 'Subscriptions are currently disabled.' };
+    }
     if (!isValidNonEmptyString(projectId, MAX_ID_CHARS)) {
       return { success: false, error: 'Invalid project ID.' };
     }

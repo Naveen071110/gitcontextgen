@@ -57,12 +57,21 @@ export const metadata: Metadata = {
     siteName: "GitContextGen",
     locale: "en_US",
     type: "website",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "GitContextGen Architecture & AI Context Engine",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "GitContextGen | High-Fidelity AI Context Engine for Everyone Who Builds",
     description:
       "Automatically audit any repository, resolve complex logic, and deliver a zero-hallucination 'Floor Plan' directly to Cursor, Claude, or Replit. Built for Agencies, Solopreneurs, and No-Code Builders.",
+    images: ["/opengraph-image"],
   },
   alternates: {
     canonical: siteUrl,
@@ -80,11 +89,6 @@ const jsonLd = {
   operatingSystem: "Any",
   applicationCategory: "DeveloperApplication",
   url: siteUrl,
-  aggregateRating: {
-    "@type": "AggregateRating",
-    ratingValue: "4.95",
-    reviewCount: "128",
-  },
   offers: [
     {
       "@type": "Offer",

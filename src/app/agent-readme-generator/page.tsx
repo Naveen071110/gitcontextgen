@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     type: 'website',
     images: [
       {
-        url: 'https://gitcontextgen.com/og-image.png',
+        url: '/opengraph-image',
         width: 1200,
         height: 630,
         alt: 'AGENT_README.md Generator by GitContextGen',
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'AGENT_README.md Generator | Comprehensive AI Agent Intelligence Dossier',
     description: 'Generate evidence-backed AGENT_README.md context dossiers and multi-agent delegation blueprints.',
-    images: ['https://gitcontextgen.com/og-image.png'],
+    images: ['/opengraph-image'],
   },
   alternates: {
     canonical: '/agent-readme-generator',

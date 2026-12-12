@@ -113,12 +113,7 @@ CREATE POLICY "Owners can manage doc assets"
     )
   );
 
--- Public can read doc assets for showcase displays
-CREATE POLICY "Public can view doc assets"
-  ON public.doc_assets
-  FOR SELECT
-  TO anon, authenticated
-  USING (true);
+-- Doc assets are private to project owners (service_role bypasses RLS when needed)
 
 -- ------------------------------------------------------------------------------
 -- Releases Policies
@@ -143,22 +138,12 @@ CREATE POLICY "Owners can manage releases"
     )
   );
 
--- Public can view releases on changelog pages
-CREATE POLICY "Public can view releases"
-  ON public.releases
-  FOR SELECT
-  TO anon, authenticated
-  USING (true);
+-- Releases are private to project owners until public changelog is enabled via server queries
 
 -- ------------------------------------------------------------------------------
 -- Subscribers Policies
 -- ------------------------------------------------------------------------------
--- Any visitor can subscribe to release email broadcasts
-CREATE POLICY "Public can subscribe to project releases"
-  ON public.subscribers
-  FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+-- Subscriber mutations must pass server-side validation/rate-limiting via service_role (never direct anon PostgREST writes)
 
 -- Only workspace owners can view their subscriber email list
 CREATE POLICY "Owners can view subscribers"
@@ -243,20 +228,6 @@ CREATE INDEX IF NOT EXISTS idx_cache_store_created_at ON public.cache_store(crea
 
 ALTER TABLE public.cache_store ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Public read cached analyses"
-  ON public.cache_store
-  FOR SELECT
-  TO anon, authenticated
-  USING (true);
-
-CREATE POLICY "Public write cached analyses"
-  ON public.cache_store
-  FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
-
-CREATE POLICY "Public update cached analyses"
-  ON public.cache_store
-  FOR UPDATE
-  TO anon, authenticated
-  USING (true);
+-- Locked down: cache_store is read/written exclusively by server-side createAdminClient() (service_role)
+REVOKE ALL ON public.cache_store FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.subscribers FROM anon, authenticated;

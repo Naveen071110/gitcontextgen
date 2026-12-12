@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import DodoPayments from 'dodopayments';
 import { isDodoApiKeyPlaceholder } from '@/lib/payments/dodo';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -33,9 +34,8 @@ export async function POST(req: Request) {
 
     const apiKey = process.env.DODO_PAYMENTS_API_KEY?.trim();
     const isPlaceholderKey = isDodoApiKeyPlaceholder(apiKey);
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
 
-    if (isDevOrTest && (isTestKey || isPlaceholderKey)) {
+    if (isTestHarnessEnabled() && (isTestKey || isPlaceholderKey)) {
       if (cleanedKey === 'invalid_key' || cleanedKey === 'expired_key') {
         return NextResponse.json(
           { valid: false, error: 'License key is invalid or expired.' },

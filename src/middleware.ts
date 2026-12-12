@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https:\/\/(?:[a-zA-Z0-9-]+\.)*gitcontextgen\.com$/,
@@ -36,9 +37,8 @@ function hasAuthSession(request: NextRequest): boolean {
     return true;
   }
 
-  // Check test or mock headers strictly for automated test suites in dev/test environments
-  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
-  if (isDevOrTest && (request.headers.get('x-test-user-id') || request.headers.get('x-mock-user-id'))) {
+  // Check test or mock headers strictly when test harness is explicitly enabled
+  if (isTestHarnessEnabled() && (request.headers.get('x-test-user-id') || request.headers.get('x-mock-user-id'))) {
     return true;
   }
 
@@ -92,8 +92,7 @@ export function proxy(request: NextRequest) {
     const defaultOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com';
     const corsOrigin = allowed && origin ? origin : defaultOrigin;
 
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
-    const allowedHeaders = isDevOrTest
+    const allowedHeaders = isTestHarnessEnabled()
       ? 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept, x-test-user-id, x-mock-user-id'
       : 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept';
 

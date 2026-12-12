@@ -1,6 +1,7 @@
 /**
  * MCP Server Client Helper & License Verification Interface
  */
+import { isTestHarnessEnabled } from '../env';
 
 export interface McpLicenseCheckResult {
   valid: boolean;
@@ -42,10 +43,11 @@ export async function verifyMcpLicense(
     };
   } catch (err: any) {
     if (
-      licenseKey.startsWith('test_') ||
-      licenseKey.startsWith('dodo_test_') ||
-      licenseKey === 'valid_license_key' ||
-      licenseKey.startsWith('gcg_test_')
+      isTestHarnessEnabled() &&
+      (licenseKey.startsWith('test_') ||
+        licenseKey.startsWith('dodo_test_') ||
+        licenseKey === 'valid_license_key' ||
+        licenseKey.startsWith('gcg_test_'))
     ) {
       return { valid: true, plan: 'PRO', status: 'active' };
     }

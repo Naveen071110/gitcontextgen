@@ -4,15 +4,15 @@ import DodoPayments from 'dodopayments';
 import { isDodoApiKeyPlaceholder, getAppUrl } from '@/lib/payments/dodo';
 import { createClient } from '@/lib/supabase/server';
 import { getUserSubscriptionDb } from '@/lib/db';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
 
     let customerId: string;
 
-    if (!isDevOrTest) {
+    if (!isTestHarnessEnabled()) {
       // Production: authenticate strictly via Supabase (P1-5 Anti-IDOR Guard)
       const supabase = await createClient();
       const { data: { user } } = await supabase.auth.getUser();

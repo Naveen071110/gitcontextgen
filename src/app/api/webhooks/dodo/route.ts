@@ -7,6 +7,7 @@ import DodoPayments from 'dodopayments';
 import { DODO_PRODUCTS } from '@/lib/products';
 import { SubscriptionTier } from '@/lib/types';
 import { upsertUserSubscriptionDb, addDfyOnboardingDb } from '@/lib/db';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 // In-memory idempotency registry preventing replay attacks
 const processedTransactions = new Map<string, number>();
@@ -39,8 +40,6 @@ export async function idempotently<T>(
 export function verifyDodoSignature(rawBody: string, signature: string | null, webhookKey: string): boolean {
   if (!signature || !signature.trim()) return false;
 
-  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
-
   // 1. Try DodoPayments SDK unwrap
   try {
     const dodo = new DodoPayments({
@@ -65,9 +64,8 @@ export function verifyDodoSignature(rawBody: string, signature: string | null, w
 
       const hexMatch = sigBuf.length === hexBuf.length && crypto.timingSafeEqual(sigBuf, hexBuf);
       const b64Match = sigBuf.length === b64Buf.length && crypto.timingSafeEqual(sigBuf, b64Buf);
-      const mockMatch = isDevOrTest && signature === `valid_mock_sig_${webhookKey}`;
 
-      return hexMatch || b64Match || mockMatch;
+      return hexMatch || b64Match;
     } catch {
       return false;
     }
@@ -109,8 +107,8 @@ export async function POST(req: Request) {
       webhookKey === 'i will add these later' ||
       webhookKey === 'your_dodo_webhook_secret_here';
 
-    // 0. Fail-Closed in production: Require configured webhook key before processing events
-    if (process.env.NODE_ENV === 'production' && isPlaceholderKey) {
+    // 0. Fail-Closed unless test harness is explicitly enabled
+    if (!isTestHarnessEnabled() && isPlaceholderKey) {
       console.error('FATAL: Dodo Payments webhook verification key is not configured on server.');
       return NextResponse.json(
         { error: 'Webhook verification unavailable' },

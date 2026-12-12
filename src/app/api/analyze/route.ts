@@ -6,6 +6,7 @@ import { analyzeRepositoryAction } from '@/lib/actions';
 import { withTimeout } from '@/lib/github';
 import { createClient } from '@/lib/supabase/server';
 import { getUserSubscriptionDb } from '@/lib/db';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 function generateRequestId(): string {
   return 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
@@ -21,10 +22,8 @@ async function extractClientMetadata(req: Request, body?: any) {
   let userId: string | undefined;
   let userTier: 'FREE' | 'STARTER' | 'PRO' | 'AGENCY' | undefined;
 
-  const isProd = process.env.NODE_ENV === 'production';
-
-  if (isProd) {
-    // In production, strictly ignore client-supplied userId / userTier (P1-2 Anti-Spoofing Guard)
+  if (!isTestHarnessEnabled()) {
+    // Strictly ignore client-supplied userId / userTier whenever test harness is disabled (P1-2 Anti-Spoofing Guard)
     try {
       const supabase = await createClient();
       const { data: { user } } = await supabase.auth.getUser();

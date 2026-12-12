@@ -7,11 +7,11 @@ import { createProject, deleteProjectDb, getProjectById, getUserProjects } from 
 import { validateRepoCreationLimit } from '@/lib/entitlements';
 import { parseGitHubUrl, fetchGitHubRepoDetails } from '@/lib/github';
 import { analyzeCodebase } from '@/lib/analyzer/engine';
+import { isTestHarnessEnabled } from '@/lib/env';
 
 async function resolveUser(req: Request) {
-  // Test/Mock bypass header strictly for automated integration test runners in dev/test
-  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
-  if (isDevOrTest) {
+  // Test/Mock bypass header strictly when test harness is explicitly enabled
+  if (isTestHarnessEnabled()) {
     const testUserId = req.headers.get('x-test-user-id') || req.headers.get('x-mock-user-id');
     if (testUserId) {
       return { id: testUserId, email: `${testUserId}@example.com` };

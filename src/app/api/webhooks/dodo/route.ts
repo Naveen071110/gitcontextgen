@@ -8,6 +8,7 @@ import { DODO_PRODUCTS } from '@/lib/products';
 import { SubscriptionTier } from '@/lib/types';
 import { upsertUserSubscriptionDb, addDfyOnboardingDb } from '@/lib/db';
 import { isTestHarnessEnabled, paymentsEnabled } from '@/lib/env';
+import { getUpstashRedis } from '@/lib/redis';
 
 // In-memory idempotency registry preventing replay attacks
 const processedTransactions = new Map<string, number>();
@@ -28,6 +29,20 @@ export async function idempotently<T>(
   key: string,
   fn: () => Promise<T>
 ): Promise<{ result?: T; duplicate: boolean }> {
+  const redis = getUpstashRedis();
+  if (redis) {
+    try {
+      const acquired = await redis.set(`idemp:dodo:${key}`, '1', { nx: true, ex: 86400 });
+      if (!acquired) {
+        return { duplicate: true };
+      }
+      const result = await fn();
+      return { result, duplicate: false };
+    } catch {
+      // Fall back to in-memory deduplication
+    }
+  }
+
   if (processedTransactions.has(key)) {
     return { duplicate: true };
   }

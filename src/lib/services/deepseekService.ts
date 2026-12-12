@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { Redis } from '@upstash/redis';
+import type { Redis } from '@upstash/redis';
+import { getUpstashRedis } from '../redis';
 import { DeepSeekAnalysisOptions, DeepSeekAnalysisResult, SubscriptionTier } from '../types';
 import { getCachedData, setCachedData } from '../cacheStore';
 import { CodebaseAnalysisInput, detectFramework } from '../analyzer/engine';
@@ -58,20 +59,8 @@ const localState: LocalStoreState = {
   consecutiveErrors: 0,
 };
 
-let redisClient: Redis | null = null;
 function getRedis(): Redis | null {
-  if (redisClient) return redisClient;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    try {
-      redisClient = new Redis({ url, token });
-      return redisClient;
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  return getUpstashRedis();
 }
 
 function getUtcDateKey(): string {

@@ -6,6 +6,7 @@ import { generateClaudeContext, generateReleaseNotes, generateContextExport, gen
 import { calculateReadinessScore, ExportFormat } from './readiness';
 import { isTestHarnessEnabled, changelogEnabled } from './env';
 import { APP_ORIGIN } from './config';
+import { getUpstashRedis } from './redis';
 import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs } from './types';
 import { analyzeCodebase } from './analyzer/engine';
 import {
@@ -57,14 +58,29 @@ const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
 const actionRateLimits = new Map<string, { count: number; expires: number }>();
 
-function checkActionRateLimit(scope: string, key: string, maxRequests: number, windowMs: number): boolean {
+async function checkActionRateLimit(scope: string, key: string, maxRequests: number, windowMs: number): Promise<boolean> {
+  const redis = getUpstashRedis();
+  const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
+  const mapKey = `action_rl:${scope}:${key}`;
+
+  if (redis) {
+    try {
+      const count = await redis.incr(mapKey);
+      if (count === 1) {
+        await redis.expire(mapKey, windowSec);
+      }
+      return count <= maxRequests;
+    } catch {
+      // Fall through to in-memory isolate limiter
+    }
+  }
+
   const now = Date.now();
   if (actionRateLimits.size > 2000) {
     for (const [k, v] of actionRateLimits.entries()) {
       if (v.expires <= now) actionRateLimits.delete(k);
     }
   }
-  const mapKey = `${scope}:${key}`;
   const existing = actionRateLimits.get(mapKey);
   if (existing && existing.expires > now) {
     if (existing.count >= maxRequests) return false;
@@ -342,7 +358,7 @@ export async function switchExportFormatAction(
     }
 
     const clientIp = await resolveServerIp();
-    if (!checkActionRateLimit('switchExport', clientIp, 30, 60_000)) {
+    if (!await checkActionRateLimit('switchExport', clientIp, 30, 60_000)) {
       return { success: false, error: 'Too many format export requests. Please slow down.' };
     }
 
@@ -363,7 +379,7 @@ export async function getUserProjectsAction(): Promise<{ success: boolean; data?
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    if (!checkActionRateLimit('getUserProjects', user.id, 60, 60_000)) {
+    if (!await checkActionRateLimit('getUserProjects', user.id, 60, 60_000)) {
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const projects = await getUserProjects(user.id);
@@ -381,7 +397,7 @@ export async function getProjectAction(projectId: string): Promise<{ success: bo
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    if (!checkActionRateLimit('getProject', user.id, 60, 60_000)) {
+    if (!await checkActionRateLimit('getProject', user.id, 60, 60_000)) {
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const project = await getProjectById(projectId.trim(), user.id);
@@ -400,7 +416,7 @@ export async function getDocAssetsAction(projectId: string): Promise<{ success: 
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    if (!checkActionRateLimit('getDocAssets', user.id, 60, 60_000)) {
+    if (!await checkActionRateLimit('getDocAssets', user.id, 60, 60_000)) {
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const assets = await getDocAssets(projectId.trim(), user.id);
@@ -421,7 +437,7 @@ export async function getReleasesAction(projectId: string): Promise<{ success: b
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return { success: false, error: 'Unauthorized' };
-    if (!checkActionRateLimit('getReleases', user.id, 60, 60_000)) {
+    if (!await checkActionRateLimit('getReleases', user.id, 60, 60_000)) {
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const project = await getProjectById(projectId.trim(), user.id);
@@ -471,7 +487,7 @@ export async function saveProjectAction(payload: {
       return { success: false, error: 'Unauthorized: You must be signed in with GitHub to save a workspace.' };
     }
 
-    if (!checkActionRateLimit('saveProject', user.id, 15, 60_000)) {
+    if (!await checkActionRateLimit('saveProject', user.id, 15, 60_000)) {
       return { success: false, error: 'Too many save requests. Please wait a moment.' };
     }
 
@@ -549,7 +565,7 @@ export async function createAndAnalyzeProjectAction(payload: {
       };
     }
 
-    if (!checkActionRateLimit('createAndAnalyze', user.id, 10, 60_000)) {
+    if (!await checkActionRateLimit('createAndAnalyze', user.id, 10, 60_000)) {
       return {
         success: false,
         error: 'Rate limit exceeded. Please wait before creating another workspace.',
@@ -702,7 +718,7 @@ export async function getUserEntitlementsAction(): Promise<{
 }> {
   try {
     const clientIp = await resolveServerIp();
-    if (!checkActionRateLimit('entitlements', clientIp, 60, 60_000)) {
+    if (!await checkActionRateLimit('entitlements', clientIp, 60, 60_000)) {
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const supabase = await createClient();
@@ -730,7 +746,7 @@ export async function deleteProjectAction(projectId: string): Promise<{ success:
       return { success: false, error: 'Unauthorized: Please sign in to delete workspaces.' };
     }
 
-    if (!checkActionRateLimit('deleteProject', user.id, 20, 60_000)) {
+    if (!await checkActionRateLimit('deleteProject', user.id, 20, 60_000)) {
       return { success: false, error: 'Too many delete requests. Please wait a moment.' };
     }
 
@@ -786,7 +802,7 @@ export async function publishReleaseAction(payload: {
       return { success: false, error: 'Unauthorized: Please sign in to publish releases.' };
     }
 
-    if (!checkActionRateLimit('publishRelease', user.id, 10, 60_000)) {
+    if (!await checkActionRateLimit('publishRelease', user.id, 10, 60_000)) {
       return { success: false, error: 'Too many release publish requests. Please wait a moment.' };
     }
 
@@ -864,7 +880,7 @@ export async function addSubscriberAction(
     }
 
     const clientIp = await resolveServerIp();
-    if (!checkActionRateLimit('addSubscriberIp', clientIp, 10, 60_000)) {
+    if (!await checkActionRateLimit('addSubscriberIp', clientIp, 10, 60_000)) {
       return { success: false, error: 'Too many subscription requests. Please try again in a moment.' };
     }
 

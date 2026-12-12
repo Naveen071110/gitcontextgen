@@ -22,19 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 1. Ping Verified Supabase Auth, Storage & Database API Services
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          SUPABASE_URL="${{ secrets.SUPABASE_URL }}"
-          if [ -z "$SUPABASE_URL" ]; then
-            SUPABASE_URL="https://tuyatstcjgnragcwushu.supabase.co"
-          fi
-
-          ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
-          if [ -z "$ANON_KEY" ]; then
-            ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR1eWF0c3RjamducmFnY3d1c2h1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUzMDkwMzQsImV4cCI6MjEwMDg4NTAzNH0.eU6eqCvo0oB30KHHO1b3q_M71qnFRTy07iIz_xiktC0"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$ANON_KEY" ]; then
+            echo "::error::Missing required GitHub secrets SUPABASE_URL and/or SUPABASE_ANON_KEY."
+            exit 1
           fi
 
           echo "================================================="
-          echo "📡 Pinging Supabase Services on: $SUPABASE_URL"
+          echo "📡 Pinging Configured Supabase Services"
           echo "================================================="
 
           echo "1️⃣ Pinging Auth Settings..."
@@ -57,17 +55,20 @@ jobs:
             echo "✅ Supabase service activity successfully recorded! Inactivity counter reset."
           else
             echo "⚠️ Warning: Expected HTTP 200 from services, got Auth: $STATUS_AUTH, Storage: $STATUS_STORAGE"
+            exit 1
           fi
 
       - name: 2. Ping Live Application Keep-Alive API Endpoint
+        env:
+          DOMAIN_URL: ${{ vars.APP_URL }}
         run: |
-          DOMAIN_URL="${{ secrets.APP_DOMAIN_URL }}"
           if [ -z "$DOMAIN_URL" ]; then
-            DOMAIN_URL="https://repopulse-ai.singhnaveen360.workers.dev"
+            echo "::error::Missing required GitHub variable vars.APP_URL."
+            exit 1
           fi
 
           echo "================================================="
-          echo "🌐 Pinging Live App: $DOMAIN_URL/api/keepalive"
+          echo "🌐 Pinging Live App Keep-Alive Endpoint"
           echo "================================================="
-          curl -i -s "$DOMAIN_URL/api/keepalive" || true
+          curl -f -i -s "$DOMAIN_URL/api/keepalive"
           echo ""

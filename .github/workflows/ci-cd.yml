@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 10
 
     env:
-      NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com' }}
+      NEXT_PUBLIC_APP_URL: ${{ vars.APP_URL || secrets.NEXT_PUBLIC_APP_URL }}
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co' }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key' }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || 'placeholder-service-key' }}
@@ -61,6 +61,10 @@ jobs:
           echo "================================================="
           echo "🔐 Verifying Environment & Secret Safeguards..."
           echo "================================================="
+          if [ -z "$NEXT_PUBLIC_APP_URL" ]; then
+            echo "::error title=APP_URL Missing::Set GitHub repository variable vars.APP_URL (or secret NEXT_PUBLIC_APP_URL) to your https:// deployment URL."
+            exit 1
+          fi
           if [ -z "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" ] || [ "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" = "https://placeholder.supabase.co" ]; then
             echo "::warning title=Supabase URL Missing::Using fallback placeholder for NEXT_PUBLIC_SUPABASE_URL. MockStore and local fallbacks will be active."
           fi

@@ -57,19 +57,21 @@ async function runDbResilienceSuite() {
     assert.ok(count >= 1, `Expected project count >= 1, received ${count}`);
     console.log(`✅ PASS: countUserProjects returned ${count} without database exceptions.`);
 
-    // 4. Project Retrieval by ID
+    // 4. Project Retrieval by ID (scoped by userId)
     console.log('\n[TEST 4] Verifying getProjectById fallback...');
-    const fetched = await getProjectById(project.id);
+    const fetched = await getProjectById(project.id, userId);
     assert.ok(fetched, 'Must retrieve project from fallback store');
     assert.strictEqual(fetched.id, project.id, 'Retrieved project ID must match');
-    console.log('✅ PASS: Project retrieved by ID successfully.');
+    const crossTenantFetch = await getProjectById(project.id, 'usr_other_999');
+    assert.strictEqual(crossTenantFetch, null, 'Cross-tenant getProjectById must return null');
+    console.log('✅ PASS: Project retrieved by ID cleanly with tenant isolation.');
 
     // 5. Documentation Assets Storage & Retrieval
     console.log('\n[TEST 5] Verifying saveDocAssets & getDocAssets fallback...');
     const contextDoc = '# Context File for React';
     const archDoc = 'graph TD\n  Client-->Server';
-    await saveDocAssets(project.id, contextDoc, archDoc);
-    const assets = await getDocAssets(project.id);
+    await saveDocAssets(project.id, contextDoc, archDoc, userId);
+    const assets = await getDocAssets(project.id, userId);
     assert.strictEqual(assets.length, 2, 'Expected 2 documentation assets (context & architecture)');
     assert.ok(assets.some(a => a.type === 'context' && a.content === contextDoc));
     assert.ok(assets.some(a => a.type === 'architecture' && a.content === archDoc));
@@ -107,7 +109,7 @@ async function runDbResilienceSuite() {
 
     // 8. Project Deletion
     console.log('\n[TEST 8] Verifying deleteProjectDb fallback...');
-    const deleted = await deleteProjectDb(project.id);
+    const deleted = await deleteProjectDb(project.id, userId);
     assert.strictEqual(deleted, true, 'Deletion must return true');
 
     const countAfter = await countUserProjects(userId);

@@ -1,8 +1,20 @@
 'use server';
 
 import { createClient, createAdminClient, isSupabaseConfigured } from './supabase/server';
-import { Project, DocAsset, Release, Subscriber, UserSubscription, SubscriptionTier, SubscriptionStatus, DfyOnboarding, AnalyzedCodebaseOutputs, RepositoryAnalysisResult } from './types';
+import {
+  Project,
+  DocAsset,
+  Release,
+  Subscriber,
+  UserSubscription,
+  SubscriptionTier,
+  SubscriptionStatus,
+  DfyOnboarding,
+  AnalyzedCodebaseOutputs,
+  RepositoryAnalysisResult,
+} from './types';
 import { MockStore } from './mockStore';
+import { isTestHarnessEnabled } from './env';
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number = 1500, errorMsg: string = 'Timeout'): Promise<T> {
   return Promise.race([
@@ -11,81 +23,99 @@ function withTimeout<T>(promise: PromiseLike<T>, ms: number = 1500, errorMsg: st
   ]);
 }
 
+function throwServiceUnavailable(message: string = 'Database service unavailable.'): never {
+  const err = new Error(message) as Error & { status?: number };
+  err.status = 503;
+  throw err;
+}
+
+function assertDevMockStoreAllowed(): void {
+  if (process.env.NODE_ENV === 'production') {
+    throwServiceUnavailable('Database service unavailable in production.');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Projects
 // ---------------------------------------------------------------------------
 
-export async function getUserProjects(): Promise<Project[]> {
+export async function getUserProjects(scopedUserId?: string): Promise<Project[]> {
   if (!isSupabaseConfigured()) {
-    return MockStore.getProjects();
+    assertDevMockStoreAllowed();
+    return scopedUserId ? MockStore.getProjects(scopedUserId) : [];
   }
 
-  let user: any = null;
   try {
     const supabase = await createClient();
     const userRes = await supabase.auth.getUser();
-    user = userRes.data?.user;
-    if (!user) {
+    const user = userRes.data?.user;
+    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    if (!activeUserId) {
       return [];
     }
 
     const { data, error } = await supabase
       .from('projects')
       .select('*')
-      .eq('user_id', user.id)
+      .eq('user_id', activeUserId)
       .order('created_at', { ascending: false });
 
-    if (!error && Array.isArray(data)) {
-      const localProjects = MockStore.getProjects(user.id);
-      const dbIds = new Set(data.map(p => p.id));
-      const combined = [...data, ...localProjects.filter(lp => !dbIds.has(lp.id))];
-      return combined as Project[];
+    if (error) {
+      console.warn('[Database] Supabase getUserProjects error:', error.message);
+      throwServiceUnavailable('Unable to retrieve projects.');
     }
 
-    console.warn('[Database] Supabase getUserProjects returned error, using fallback store:', error?.message);
-    return MockStore.getProjects(user.id);
+    return (data as Project[]) || [];
   } catch (err: any) {
-    console.warn('[Database] getUserProjects exception, using fallback store:', err?.message);
-    return user?.id ? MockStore.getProjects(user.id) : [];
+    if (err?.status === 503) throw err;
+    console.warn('[Database] getUserProjects exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
 }
 
-export async function getProjectById(projectId: string): Promise<Project | null> {
+export async function getProjectById(projectId: string, scopedUserId?: string): Promise<Project | null> {
   if (!isSupabaseConfigured()) {
-    return MockStore.getProjectById(projectId) || null;
+    assertDevMockStoreAllowed();
+    return scopedUserId ? MockStore.getProjectById(projectId, scopedUserId) || null : null;
   }
 
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
+    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
 
-    if (user) {
-      let { data, error } = await supabase
+    if (!activeUserId) {
+      return null;
+    }
+
+    let { data, error } = await supabase
+      .from('projects')
+      .select('*')
+      .eq('id', projectId)
+      .eq('user_id', activeUserId)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[Database] getProjectById id lookup error:', error.message);
+    }
+
+    if (!data) {
+      const slugResult = await supabase
         .from('projects')
         .select('*')
-        .eq('id', projectId)
-        .eq('user_id', user.id)
-        .single();
-
-      if (error || !data) {
-        const slugResult = await supabase
-          .from('projects')
-          .select('*')
-          .eq('slug', projectId)
-          .eq('user_id', user.id)
-          .single();
-        if (!slugResult.error && slugResult.data) {
-          data = slugResult.data;
-        }
+        .eq('slug', projectId)
+        .eq('user_id', activeUserId)
+        .maybeSingle();
+      if (!slugResult.error && slugResult.data) {
+        data = slugResult.data;
       }
-
-      if (data) return data as Project;
     }
-  } catch (err: any) {
-    console.warn('[Database] getProjectById exception, checking fallback store:', err?.message);
-  }
 
-  return MockStore.getProjectById(projectId) || null;
+    return (data as Project) || null;
+  } catch (err: any) {
+    console.warn('[Database] getProjectById exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
 }
 
 export async function createProject(payload: {
@@ -103,6 +133,7 @@ export async function createProject(payload: {
   const status = payload.status || 'completed';
 
   if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
     return MockStore.saveProject({
       user_id: payload.user_id,
       repo_name: repoName,
@@ -155,80 +186,96 @@ export async function createProject(payload: {
     }
 
     if (!error && data) {
-      const fullProject: Project = {
+      return {
         ...(data as Project),
         repo_name: data.repo_name || repoName,
         status: data.status || status,
         analysis_results: data.analysis_results || payload.analysis_results,
       };
-      MockStore.saveProject(fullProject);
-      return fullProject;
     }
 
-    console.warn('[Database] Supabase createProject error (falling back to resilient store):', error?.message);
+    console.warn('[Database] Supabase createProject error:', error?.message);
+    throwServiceUnavailable('Failed to create project workspace.');
   } catch (err: any) {
-    console.warn('[Database] createProject exception, falling back to resilient store:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] createProject exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-
-  // Resilient fallback: Save in MockStore so the user is NEVER blocked from adding repositories!
-  const localProject = MockStore.saveProject({
-    user_id: payload.user_id,
-    repo_name: repoName,
-    repo_url: payload.repo_url,
-    slug: payload.slug,
-    status,
-    analysis_results: payload.analysis_results,
-    branding_color: payload.branding_color || '#6366f1',
-    audience_tone: (payload.audience_tone as any) || 'technical',
-    webhook_secret: webhookSecret,
-  });
-
-  return localProject;
 }
 
 export async function updateProjectStatus(
   projectId: string,
   status: 'analyzing' | 'completed' | 'failed',
-  analysisResults?: AnalyzedCodebaseOutputs
+  analysisResults?: AnalyzedCodebaseOutputs,
+  scopedUserId?: string
 ): Promise<Project | null> {
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.updateProject(
+      projectId,
+      {
+        status,
+        ...(analysisResults ? { analysis_results: analysisResults } : {}),
+      },
+      scopedUserId
+    );
+  }
+
   try {
     const supabase = await createClient();
-    await supabase
+    const { data: { user } } = await supabase.auth.getUser();
+    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    if (!activeUserId) return null;
+
+    const { data, error } = await supabase
       .from('projects')
       .update({
         status,
         ...(analysisResults ? { analysis_results: analysisResults } : {}),
       })
-      .eq('id', projectId);
-  } catch (err: any) {
-    console.warn('[Database] updateProjectStatus Supabase warning:', err?.message);
-  }
+      .eq('id', projectId)
+      .eq('user_id', activeUserId)
+      .select()
+      .maybeSingle();
 
-  const updated = MockStore.updateProject(projectId, {
-    status,
-    ...(analysisResults ? { analysis_results: analysisResults } : {}),
-  });
-  return updated;
+    if (error) {
+      console.warn('[Database] updateProjectStatus warning:', error.message);
+      return null;
+    }
+    return (data as Project) || null;
+  } catch (err: any) {
+    console.warn('[Database] updateProjectStatus exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
 }
 
-export async function deleteProjectDb(projectId: string): Promise<boolean> {
+export async function deleteProjectDb(projectId: string, scopedUserId?: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return scopedUserId ? MockStore.deleteProject(projectId, scopedUserId) : false;
+  }
+
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      await supabase
-        .from('projects')
-        .delete()
-        .eq('id', projectId)
-        .eq('user_id', user.id);
+    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    if (!activeUserId) return false;
+
+    const { error } = await supabase
+      .from('projects')
+      .delete()
+      .eq('id', projectId)
+      .eq('user_id', activeUserId);
+
+    if (error) {
+      console.warn('[Database] deleteProjectDb warning:', error.message);
+      return false;
     }
+    return true;
   } catch (err: any) {
     console.warn('[Database] deleteProjectDb Supabase exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-
-  // Always delete from MockStore
-  MockStore.deleteProject(projectId);
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,10 +285,17 @@ export async function deleteProjectDb(projectId: string): Promise<boolean> {
 export async function saveDocAssets(
   projectId: string,
   contextMarkdown: string,
-  mermaidArchitecture: string
+  mermaidArchitecture: string,
+  scopedUserId?: string
 ): Promise<void> {
-  // Always mirror to MockStore
-  MockStore.saveProject({ id: projectId }, contextMarkdown, mermaidArchitecture);
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    if (!scopedUserId || !MockStore.getProjectById(projectId, scopedUserId)) {
+      return;
+    }
+    MockStore.saveProject({ id: projectId, user_id: scopedUserId }, contextMarkdown, mermaidArchitecture);
+    return;
+  }
 
   try {
     const supabase = await createClient();
@@ -260,23 +314,39 @@ export async function saveDocAssets(
   }
 }
 
-export async function getDocAssets(projectId: string): Promise<DocAsset[]> {
+export async function getDocAssets(projectId: string, scopedUserId?: string): Promise<DocAsset[]> {
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return scopedUserId ? MockStore.getDocAssets(projectId, scopedUserId) : [];
+  }
+
   try {
     const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    if (!activeUserId) return [];
+
+    // Ensure caller owns the project before returning assets
+    const ownProject = await getProjectById(projectId, activeUserId);
+    if (!ownProject) return [];
+
     const { data, error } = await supabase
       .from('doc_assets')
       .select('*')
       .eq('project_id', projectId)
       .order('updated_at', { ascending: false });
 
-    if (!error && data && data.length > 0) {
-      return data as DocAsset[];
+    if (error) {
+      console.warn('[Database] getDocAssets error:', error.message);
+      return [];
     }
-  } catch (err: any) {
-    console.warn('[Database] getDocAssets Supabase exception:', err?.message);
-  }
 
-  return MockStore.getDocAssets(projectId);
+    return (data as DocAsset[]) || [];
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] getDocAssets Supabase exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -284,15 +354,28 @@ export async function getDocAssets(projectId: string): Promise<DocAsset[]> {
 // ---------------------------------------------------------------------------
 
 export async function getReleases(projectId: string): Promise<Release[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('releases')
-    .select('*')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: false });
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.getReleases(projectId);
+  }
 
-  if (error) { console.error('getReleases error:', error); return []; }
-  return (data as Release[]) || [];
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('releases')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('getReleases error:', error.message);
+      return [];
+    }
+    return (data as Release[]) || [];
+  } catch (err: any) {
+    console.warn('[Database] getReleases exception:', err?.message);
+    return [];
+  }
 }
 
 export async function addReleaseDb(
@@ -302,8 +385,10 @@ export async function addReleaseDb(
   generatedNotes: string
 ): Promise<Release> {
   if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
     return MockStore.addRelease(projectId, versionTag, commitSummary, generatedNotes);
   }
+
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
@@ -313,10 +398,12 @@ export async function addReleaseDb(
       .single();
 
     if (!error && data) return data as Release;
+    throwServiceUnavailable('Failed to record release.');
   } catch (err: any) {
-    console.warn('[Database] addReleaseDb exception, using fallback store:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] addReleaseDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-  return MockStore.addRelease(projectId, versionTag, commitSummary, generatedNotes);
 }
 
 // ---------------------------------------------------------------------------
@@ -325,8 +412,10 @@ export async function addReleaseDb(
 
 export async function getSubscribers(projectId: string): Promise<Subscriber[]> {
   if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
     return MockStore.getSubscribers(projectId);
   }
+
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
@@ -336,30 +425,44 @@ export async function getSubscribers(projectId: string): Promise<Subscriber[]> {
       .order('created_at', { ascending: false });
 
     if (!error && Array.isArray(data)) return data as Subscriber[];
+    return [];
   } catch (err: any) {
-    console.warn('[Database] getSubscribers exception, using fallback store:', err?.message);
+    console.warn('[Database] getSubscribers exception:', err?.message);
+    return [];
   }
-  return MockStore.getSubscribers(projectId);
 }
 
 export async function addSubscriberDb(projectId: string, email: string): Promise<Subscriber | null> {
-  const supabase = await createClient();
-  const { data: existing } = await supabase
-    .from('subscribers')
-    .select('*')
-    .eq('project_id', projectId)
-    .ilike('email', email)
-    .single();
-  if (existing) return existing as Subscriber;
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.addSubscriber(projectId, email);
+  }
 
-  const { data, error } = await supabase
-    .from('subscribers')
-    .insert({ project_id: projectId, email })
-    .select()
-    .single();
+  try {
+    const supabase = createAdminClient();
+    const { data: existing } = await supabase
+      .from('subscribers')
+      .select('*')
+      .eq('project_id', projectId)
+      .ilike('email', email)
+      .maybeSingle();
+    if (existing) return existing as Subscriber;
 
-  if (error) { console.error('addSubscriber error:', error); return null; }
-  return data as Subscriber;
+    const { data, error } = await supabase
+      .from('subscribers')
+      .insert({ project_id: projectId, email })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('addSubscriber error:', error.message);
+      return null;
+    }
+    return data as Subscriber;
+  } catch (err: any) {
+    console.warn('[Database] addSubscriberDb exception:', err?.message);
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -368,6 +471,9 @@ export async function addSubscriberDb(projectId: string, email: string): Promise
 
 export async function getUserSubscriptionDb(userId: string): Promise<UserSubscription | null> {
   if (!isSupabaseConfigured()) {
+    if (process.env.NODE_ENV === 'production') {
+      return null;
+    }
     return MockStore.getUserSubscription(userId);
   }
 
@@ -377,16 +483,17 @@ export async function getUserSubscriptionDb(userId: string): Promise<UserSubscri
       .from('user_subscriptions')
       .select('*')
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
-    if (!error && data) {
-      return data as UserSubscription;
+    if (error) {
+      console.warn('[Database] getUserSubscriptionDb warning:', error.message);
+      return null;
     }
+    return (data as UserSubscription) || null;
   } catch (err: any) {
-    console.warn('[Database] getUserSubscriptionDb exception, checking fallback store:', err?.message);
+    console.warn('[Database] getUserSubscriptionDb exception:', err?.message);
+    return null;
   }
-
-  return MockStore.getUserSubscription(userId);
 }
 
 export async function upsertUserSubscriptionDb(payload: {
@@ -397,42 +504,45 @@ export async function upsertUserSubscriptionDb(payload: {
   subscription_id?: string;
   current_period_end?: string;
 }): Promise<UserSubscription | null> {
-  // Always mirror in MockStore
-  const localSub = MockStore.upsertUserSubscription(payload);
-
   if (!isSupabaseConfigured()) {
-    return localSub;
+    assertDevMockStoreAllowed();
+    return MockStore.upsertUserSubscription(payload);
   }
 
   try {
     const supabase = createAdminClient();
     const { data, error } = await supabase
       .from('user_subscriptions')
-      .upsert({
-        user_id: payload.user_id,
-        tier: payload.tier,
-        status: payload.status || 'active',
-        customer_id: payload.customer_id,
-        subscription_id: payload.subscription_id,
-        current_period_end: payload.current_period_end,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id' })
+      .upsert(
+        {
+          user_id: payload.user_id,
+          tier: payload.tier,
+          status: payload.status || 'active',
+          customer_id: payload.customer_id,
+          subscription_id: payload.subscription_id,
+          current_period_end: payload.current_period_end,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      )
       .select()
       .single();
 
     if (!error && data) {
       return data as UserSubscription;
     }
-    console.warn('[Database] Supabase upsertUserSubscriptionDb warning (using fallback):', error?.message);
+    console.warn('[Database] Supabase upsertUserSubscriptionDb error:', error?.message);
+    throwServiceUnavailable('Failed to update subscription.');
   } catch (err: any) {
-    console.warn('[Database] upsertUserSubscriptionDb exception, using fallback:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] upsertUserSubscriptionDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-
-  return localSub;
 }
 
 export async function countUserProjects(userId: string): Promise<number> {
   if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
     return MockStore.getProjects(userId).length;
   }
 
@@ -446,10 +556,13 @@ export async function countUserProjects(userId: string): Promise<number> {
     if (!error && typeof count === 'number') {
       return count;
     }
-  } catch {
-    // Fall back to local store
+    console.warn('[Database] countUserProjects error:', error?.message);
+    throwServiceUnavailable('Failed to count projects.');
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] countUserProjects exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-  return MockStore.getProjects(userId).length;
 }
 
 // ---------------------------------------------------------------------------
@@ -462,11 +575,9 @@ export async function addDfyOnboardingDb(payload: {
   customer_email?: string;
   customer_name?: string;
 }): Promise<DfyOnboarding | null> {
-  // Always mirror in MockStore
-  const localDfy = MockStore.addDfyOnboarding(payload);
-
   if (!isSupabaseConfigured()) {
-    return localDfy;
+    assertDevMockStoreAllowed();
+    return MockStore.addDfyOnboarding(payload);
   }
 
   try {
@@ -486,15 +597,14 @@ export async function addDfyOnboardingDb(payload: {
     if (!error && data) {
       return data as DfyOnboarding;
     }
-    console.warn('[Database] Supabase addDfyOnboardingDb warning (using fallback):', error?.message);
+    console.warn('[Database] Supabase addDfyOnboardingDb error:', error?.message);
+    throwServiceUnavailable('Failed to record onboarding request.');
   } catch (err: any) {
-    console.warn('[Database] addDfyOnboardingDb exception, using fallback:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] addDfyOnboardingDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
-
-  return localDfy;
 }
-
-
 
 // ---------------------------------------------------------------------------
 // L2 Database Caching for Public Analysis (12-Hour TTL)
@@ -509,15 +619,16 @@ export async function getL2CachedAnalysis(
 ): Promise<RepositoryAnalysisResult | null> {
   const repoKey = `${owner}/${repo}`.toLowerCase();
 
-  // If Supabase is not configured, immediately use in-memory MockStore (0ms latency)
   if (!isSupabaseConfigured()) {
+    if (process.env.NODE_ENV === 'production') {
+      return null;
+    }
     return MockStore.getL2Cache(repoKey, L2_CACHE_TTL_MS);
   }
 
   try {
     const admin = createAdminClient();
 
-    // 1. Query cache_store table with strict 1.5s timeout
     try {
       const { data: cacheRecord, error: cacheError } = await withTimeout(
         admin
@@ -536,38 +647,13 @@ export async function getL2CachedAnalysis(
         }
       }
     } catch {
-      // Non-blocking timeout or missing table fallback
-    }
-
-    // 2. Query projects table as secondary database source with strict 1.5s timeout
-    try {
-      const { data: projectRecord, error: projError } = await withTimeout(
-        admin
-          .from('projects')
-          .select('analysis_results, created_at')
-          .ilike('repo_url', `%${owner}/${repo}%`)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        1500,
-        'projects query timeout'
-      );
-
-      if (!projError && projectRecord && projectRecord.analysis_results) {
-        const createdAt = new Date(projectRecord.created_at).getTime();
-        if (Date.now() - createdAt < L2_CACHE_TTL_MS) {
-          return projectRecord.analysis_results as RepositoryAnalysisResult;
-        }
-      }
-    } catch {
-      // Non-blocking timeout or missing table fallback
+      // Non-blocking timeout or missing table
     }
   } catch (err: any) {
-    console.warn('[L2 Cache] Supabase lookup error, falling back to local store:', err?.message);
+    console.warn('[L2 Cache] Supabase lookup error:', err?.message);
   }
 
-  // 3. Fallback to resilient in-memory MockStore
-  return MockStore.getL2Cache(repoKey, L2_CACHE_TTL_MS);
+  return null;
 }
 
 export async function saveL2CachedAnalysis(
@@ -577,10 +663,10 @@ export async function saveL2CachedAnalysis(
 ): Promise<void> {
   const repoKey = `${owner}/${repo}`.toLowerCase();
 
-  // Always update in-memory cache immediately
-  MockStore.setL2Cache(repoKey, data);
-
   if (!isSupabaseConfigured()) {
+    if (process.env.NODE_ENV !== 'production') {
+      MockStore.setL2Cache(repoKey, data);
+    }
     return;
   }
 

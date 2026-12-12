@@ -153,8 +153,8 @@ readme.txt
   assert.ok(savedProject.analysis_results, 'analysis_results must be saved');
   assert.strictEqual(savedProject.analysis_results.framework, 'Next.js', 'analysis_results framework preserved');
 
-  // Verify retrieval
-  const retrieved = await getProjectById(savedProject.id);
+  // Verify retrieval (scoped by testUserId)
+  const retrieved = await getProjectById(savedProject.id, testUserId);
   assert.ok(retrieved, 'Project must be retrieved by ID');
   assert.strictEqual(retrieved.status, 'completed', 'Retrieved project status matches');
   assert.ok(retrieved.analysis_results?.onboarding?.claudeMd, 'Retrieved project has complete onboarding dossier');

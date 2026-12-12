@@ -19,11 +19,11 @@ const memorySubscriptions: Map<string, UserSubscription> = globalObj.__memorySub
 const memoryDfyOnboardings: Map<string, DfyOnboarding> = globalObj.__memoryDfyOnboardings || (globalObj.__memoryDfyOnboardings = new Map());
 const memoryL2Cache: Map<string, { data: any; timestamp: number }> = globalObj.__memoryL2Cache || (globalObj.__memoryL2Cache = new Map());
 
-// Seed mock project for immediate demo/testing
+// Seed mock project ONLY in non-production dev/test environments (never in production)
 const sampleId = 'demo-project-123';
 const sampleSlug = 'repopulse-ai-demo';
 
-if (!memoryProjects.has(sampleId)) {
+if (process.env.NODE_ENV !== 'production' && !memoryProjects.has(sampleId)) {
   memoryProjects.set(sampleId, {
     id: sampleId,
     user_id: 'demo-user-1',
@@ -33,14 +33,13 @@ if (!memoryProjects.has(sampleId)) {
     branding_color: '#6366f1',
     created_at: new Date().toISOString(),
   });
-}
 
-memoryDocAssets.set(sampleId, [
-  {
-    id: 'asset-1',
-    project_id: sampleId,
-    type: 'context',
-    content: `# CLAUDE.md - GitContextGen Development Guide
+  memoryDocAssets.set(sampleId, [
+    {
+      id: 'asset-1',
+      project_id: sampleId,
+      type: 'context',
+      content: `# CLAUDE.md - GitContextGen Development Guide
 
 ## Project Overview
 **GitContextGen** is a production-ready Next.js 16 App Router application for AI repository context generation, Mermaid.js architecture visualization, and release automation.
@@ -56,13 +55,13 @@ npm run dev
 npm run build
 npm run lint
 \`\`\``,
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: 'asset-2',
-    project_id: sampleId,
-    type: 'architecture',
-    content: `graph TD
+      updated_at: new Date().toISOString(),
+    },
+    {
+      id: 'asset-2',
+      project_id: sampleId,
+      type: 'architecture',
+      content: `graph TD
     subgraph Client ["Frontend Client"]
         Hero["Sandbox Landing Hero"]
         ContextView["CLAUDE.md Viewer"]
@@ -84,17 +83,17 @@ npm run lint
     Actions --> MermaidMap
     Webhook --> Gemini
     Webhook --> Resend`,
-    updated_at: new Date().toISOString(),
-  }
-]);
+      updated_at: new Date().toISOString(),
+    },
+  ]);
 
-memoryReleases.set(sampleId, [
-  {
-    id: 'rel-1',
-    project_id: sampleId,
-    version_tag: 'v1.2.0',
-    commit_summary: 'Added Mermaid.js interactive viewer & dark mode glassmorphism',
-    generated_notes: `## 🚀 Release v1.2.0
+  memoryReleases.set(sampleId, [
+    {
+      id: 'rel-1',
+      project_id: sampleId,
+      version_tag: 'v1.2.0',
+      commit_summary: 'Added Mermaid.js interactive viewer & dark mode glassmorphism',
+      generated_notes: `## 🚀 Release v1.2.0
 
 ### 🌟 New Features
 - **Mermaid.js Client Renderer**: Instant architecture map visualization with zoom and export options.
@@ -103,34 +102,39 @@ memoryReleases.set(sampleId, [
 ### 🛠️ Fixes & Refactoring
 - Optimized Next.js Server Action response latency for GitHub tree fetching.
 - Added loading state skeletons during Gemini 3.6 Flash AI processing.`,
-    created_at: new Date().toISOString(),
-  }
-]);
+      created_at: new Date().toISOString(),
+    },
+  ]);
 
-memorySubscribers.set(sampleId, [
-  {
-    id: 'sub-1',
-    project_id: sampleId,
-    email: 'developer@example.com',
-    created_at: new Date().toISOString(),
-  }
-]);
+  memorySubscribers.set(sampleId, [
+    {
+      id: 'sub-1',
+      project_id: sampleId,
+      email: 'developer@example.com',
+      created_at: new Date().toISOString(),
+    },
+  ]);
+}
 
 export const MockStore = {
-  getProjects(userId?: string) {
+  getProjects(userId: string) {
+    if (!userId) return [];
     const list = Array.from(memoryProjects.values());
-    if (userId) {
-      return list.filter(p => p.user_id === userId);
-    }
-    return list;
+    return list.filter(p => p.user_id === userId);
   },
 
-  getProjectById(id: string) {
-    return memoryProjects.get(id) || Array.from(memoryProjects.values()).find(p => p.id === id || p.slug === id);
+  getProjectById(id: string, userId: string) {
+    if (!userId) return undefined;
+    const direct = memoryProjects.get(id);
+    if (direct && direct.user_id === userId) return direct;
+    return Array.from(memoryProjects.values()).find(
+      p => (p.id === id || p.slug === id) && p.user_id === userId
+    );
   },
 
-  getProjectBySlug(slug: string) {
-    return Array.from(memoryProjects.values()).find(p => p.slug === slug);
+  getProjectBySlug(slug: string, userId?: string) {
+    if (!userId) return undefined;
+    return Array.from(memoryProjects.values()).find(p => p.slug === slug && p.user_id === userId);
   },
 
   saveProject(project: Partial<Project>, contextDoc?: string, archDoc?: string) {
@@ -181,15 +185,19 @@ export const MockStore = {
     return newProject;
   },
 
-  updateProject(id: string, updates: Partial<Project>): Project | null {
+  updateProject(id: string, updates: Partial<Project>, userId?: string): Project | null {
     const existing = memoryProjects.get(id);
     if (!existing) return null;
+    if (userId && existing.user_id !== userId) return null;
     const updated: Project = { ...existing, ...updates };
     memoryProjects.set(id, updated);
     return updated;
   },
 
-  deleteProject(id: string) {
+  deleteProject(id: string, userId?: string) {
+    const existing = memoryProjects.get(id);
+    if (!existing) return false;
+    if (userId && existing.user_id !== userId) return false;
     memoryProjects.delete(id);
     memoryDocAssets.delete(id);
     memoryReleases.delete(id);
@@ -197,7 +205,10 @@ export const MockStore = {
     return true;
   },
 
-  getDocAssets(projectId: string) {
+  getDocAssets(projectId: string, userId: string) {
+    if (!userId) return [];
+    const proj = memoryProjects.get(projectId);
+    if (!proj || proj.user_id !== userId) return [];
     return memoryDocAssets.get(projectId) || [];
   },
 

@@ -34,11 +34,12 @@ export async function GET(req: Request) {
   }
 
   try {
-    const projects = await getUserProjects();
+    const projects = await getUserProjects(user.id);
     const userProjects = projects.filter(p => p.user_id === user.id);
     return NextResponse.json({ success: true, projects: userProjects });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to list projects' }, { status: 500 });
+    const status = err?.status === 503 ? 503 : 500;
+    return NextResponse.json({ error: err?.message || 'Failed to list projects' }, { status });
   }
 }
 
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
   }
 
   // Check for duplicate repository in user's existing projects
-  const existingProjects = await getUserProjects();
+  const existingProjects = await getUserProjects(user.id);
   const isDuplicate = existingProjects.some(
     p => p.user_id === user.id && p.repo_url.toLowerCase() === repoUrl.toLowerCase()
   );
@@ -123,7 +124,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, project }, { status: 201 });
   } catch (err: any) {
-    return NextResponse.json({ error: err?.message || 'Failed to create project.' }, { status: 500 });
+    const status = err?.status === 503 ? 503 : 500;
+    return NextResponse.json({ error: err?.message || 'Failed to create project.' }, { status });
   }
 }
 
@@ -147,21 +149,26 @@ export async function DELETE(req: Request) {
     return NextResponse.json({ error: 'Project ID is required.' }, { status: 400 });
   }
 
-  const project = await getProjectById(projectId);
-  if (!project) {
-    return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
-  }
+  try {
+    const project = await getProjectById(projectId, user.id);
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
 
-  // Cross-user ownership security boundary: User cannot delete a project owned by someone else!
-  if (project.user_id !== user.id) {
-    return NextResponse.json(
-      { error: 'Forbidden: You do not have permission to modify or delete this project.' },
-      { status: 403 }
-    );
-  }
+    // Cross-user ownership security boundary: User cannot delete a project owned by someone else!
+    if (project.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Forbidden: You do not have permission to modify or delete this project.' },
+        { status: 403 }
+      );
+    }
 
-  const success = await deleteProjectDb(projectId);
-  return NextResponse.json({ success });
+    const success = await deleteProjectDb(projectId, user.id);
+    return NextResponse.json({ success });
+  } catch (err: any) {
+    const status = err?.status === 503 ? 503 : 500;
+    return NextResponse.json({ error: err?.message || 'Failed to delete project.' }, { status });
+  }
 }
 
 export async function PATCH(req: Request) {
@@ -182,18 +189,23 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: 'Project ID is required.' }, { status: 400 });
   }
 
-  const project = await getProjectById(projectId);
-  if (!project) {
-    return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
-  }
+  try {
+    const project = await getProjectById(projectId, user.id);
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
 
-  // Cross-user ownership security boundary: User cannot write to a project owned by someone else!
-  if (project.user_id !== user.id) {
-    return NextResponse.json(
-      { error: 'Forbidden: You do not have permission to modify this project.' },
-      { status: 403 }
-    );
-  }
+    // Cross-user ownership security boundary: User cannot write to a project owned by someone else!
+    if (project.user_id !== user.id) {
+      return NextResponse.json(
+        { error: 'Forbidden: You do not have permission to modify this project.' },
+        { status: 403 }
+      );
+    }
 
-  return NextResponse.json({ success: true, project });
+    return NextResponse.json({ success: true, project });
+  } catch (err: any) {
+    const status = err?.status === 503 ? 503 : 500;
+    return NextResponse.json({ error: err?.message || 'Failed to update project.' }, { status });
+  }
 }

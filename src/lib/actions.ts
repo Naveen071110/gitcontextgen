@@ -245,7 +245,10 @@ export async function switchExportFormatAction(
 
 export async function getUserProjectsAction(): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
-    const projects = await getUserProjects();
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    const projects = await getUserProjects(user.id);
     return { success: true, data: projects };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to load projects.' };
@@ -254,7 +257,10 @@ export async function getUserProjectsAction(): Promise<{ success: boolean; data?
 
 export async function getProjectAction(projectId: string): Promise<{ success: boolean; data?: any; error?: string }> {
   try {
-    const project = await getProjectById(projectId);
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    const project = await getProjectById(projectId, user.id);
     if (!project) return { success: false, error: 'Project not found or access denied.' };
     return { success: true, data: project };
   } catch (err: any) {
@@ -264,7 +270,10 @@ export async function getProjectAction(projectId: string): Promise<{ success: bo
 
 export async function getDocAssetsAction(projectId: string): Promise<{ success: boolean; data?: any[]; error?: string }> {
   try {
-    const assets = await getDocAssets(projectId);
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    const assets = await getDocAssets(projectId, user.id);
     return { success: true, data: assets };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to load document assets.' };
@@ -320,7 +329,7 @@ export async function saveProjectAction(payload: {
       audience_tone: 'technical',
     });
 
-    await saveDocAssets(project.id, payload.contextMarkdown, payload.mermaidArchitecture);
+    await saveDocAssets(project.id, payload.contextMarkdown, payload.mermaidArchitecture, user.id);
 
     return { success: true, projectId: project.id, slug: project.slug, project };
   } catch (err: unknown) {
@@ -481,7 +490,7 @@ export async function createAndAnalyzeProjectAction(payload: {
     });
 
     // Save doc assets for backwards-compatibility
-    await saveDocAssets(project.id, contextMarkdown, mermaidArchitecture);
+    await saveDocAssets(project.id, contextMarkdown, mermaidArchitecture, user.id);
 
     return {
       success: true,
@@ -526,12 +535,12 @@ export async function deleteProjectAction(projectId: string): Promise<{ success:
       return { success: false, error: 'Unauthorized: Please sign in to delete workspaces.' };
     }
 
-    const existingProject = await getProjectById(projectId);
+    const existingProject = await getProjectById(projectId, user.id);
     if (!existingProject || existingProject.user_id !== user.id) {
       return { success: false, error: 'Forbidden: You do not have permission to delete this workspace.' };
     }
 
-    const deleted = await deleteProjectDb(projectId);
+    const deleted = await deleteProjectDb(projectId, user.id);
     if (!deleted) {
       return { success: false, error: 'Failed to delete workspace or access denied.' };
     }
@@ -558,7 +567,7 @@ export async function publishReleaseAction(payload: {
       return { success: false, error: 'Unauthorized: Please sign in to publish releases.' };
     }
 
-    const project = await getProjectById(payload.projectId);
+    const project = await getProjectById(payload.projectId, user.id);
     if (!project) {
       return { success: false, error: 'Project workspace not found.' };
     }

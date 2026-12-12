@@ -20,7 +20,8 @@ export default function PublicChangelogPage({ params }: { params: Promise<{ slug
   const [subStatus, setSubStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    const proj = MockStore.getProjectBySlug(slug) || MockStore.getProjectById(slug);
+    if (process.env.NODE_ENV === 'production') return;
+    const proj = MockStore.getProjectBySlug(slug, 'demo-user-1') || MockStore.getProjectById(slug, 'demo-user-1');
     if (proj) {
       setProject(proj);
       setReleases(MockStore.getReleases(proj.id));

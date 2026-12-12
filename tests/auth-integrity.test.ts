@@ -98,8 +98,8 @@ async function runAuthIntegritySuite() {
   assert.ok(dupData.error.includes('Duplicate'), 'Error message must indicate duplicate repository');
   console.log('✅ PASS: Duplicate repository blocked with structured 400.');
 
-  // [TEST 5] Cross-user boundary: Bob attempts to modify/patch Alice\'s project
-  console.log('\n[TEST 5] Simulating Bob attempting to modify Alice\'s project (403 Forbidden check)...');
+  // [TEST 5] Cross-user boundary: Bob attempts to modify/patch Alice's project
+  console.log('\n[TEST 5] Simulating Bob attempting to modify Alice\'s project (403/404 isolation check)...');
   const bobPatchReq = new Request('http://localhost:3000/api/projects', {
     method: 'PATCH',
     headers: {
@@ -111,11 +111,14 @@ async function runAuthIntegritySuite() {
   const bobPatchRes = await PATCH(bobPatchReq);
   const bobPatchData = await bobPatchRes.json();
   console.log(`  -> Status: ${bobPatchRes.status}, Error: "${bobPatchData.error}"`);
-  assert.strictEqual(bobPatchRes.status, 403, 'Cross-user modification must return 403 Forbidden');
-  console.log('✅ PASS: Cross-user modification forbidden.');
+  assert.ok(
+    bobPatchRes.status === 403 || bobPatchRes.status === 404,
+    `Cross-user modification must return 403 or 404, got ${bobPatchRes.status}`
+  );
+  console.log('✅ PASS: Cross-user modification blocked.');
 
-  // [TEST 6] Cross-user boundary: Bob attempts to delete Alice\'s project
-  console.log('\n[TEST 6] Simulating Bob attempting to delete Alice\'s project (403 Forbidden check)...');
+  // [TEST 6] Cross-user boundary: Bob attempts to delete Alice's project
+  console.log('\n[TEST 6] Simulating Bob attempting to delete Alice\'s project (403/404 isolation check)...');
   const bobDeleteReq = new Request(`http://localhost:3000/api/projects?id=${aliceProjectId}`, {
     method: 'DELETE',
     headers: {
@@ -125,8 +128,11 @@ async function runAuthIntegritySuite() {
   const bobDeleteRes = await DELETE(bobDeleteReq);
   const bobDeleteData = await bobDeleteRes.json();
   console.log(`  -> Status: ${bobDeleteRes.status}, Error: "${bobDeleteData.error}"`);
-  assert.strictEqual(bobDeleteRes.status, 403, 'Cross-user deletion must return 403 Forbidden');
-  console.log('✅ PASS: Cross-user deletion forbidden.');
+  assert.ok(
+    bobDeleteRes.status === 403 || bobDeleteRes.status === 404,
+    `Cross-user deletion must return 403 or 404, got ${bobDeleteRes.status}`
+  );
+  console.log('✅ PASS: Cross-user deletion blocked.');
 
   // [TEST 7] Authorized deletion by project owner (Alice)
   console.log('\n[TEST 7] Simulating Alice deleting her own project...');

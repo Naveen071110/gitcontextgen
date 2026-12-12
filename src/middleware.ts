@@ -2,31 +2,33 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { isTestHarnessEnabled } from '@/lib/env';
+import { APP_HOST, APP_ORIGIN } from '@/lib/config';
 
-const ALLOWED_ORIGIN_PATTERNS = [
-  /^https:\/\/(?:[a-zA-Z0-9-]+\.)*gitcontextgen\.com$/,
-  /^https:\/\/repopulse-ai\.singhnaveen360\.workers\.dev$/,
-  /^https?:\/\/localhost(?::\d+)?$/,
-  /^https?:\/\/127\.0\.0\.1(?::\d+)?$/,
+const LOCALHOST_ORIGIN_PATTERNS = [
+  /^http:\/\/localhost(?::\d+)?$/,
+  /^http:\/\/127\.0\.0\.1(?::\d+)?$/,
+];
+
+const ALLOWED_ORIGIN_PATTERNS: Array<string | RegExp> = [
+  APP_ORIGIN,
+  ...(process.env.NODE_ENV === 'development' ? LOCALHOST_ORIGIN_PATTERNS : []),
 ];
 
 function isOriginAllowed(origin: string | null): boolean {
   if (!origin) return true; // Non-CORS requests (same-origin, curl, server-to-server)
-  
-  // Always allow configured public app URL
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (appUrl && origin === new URL(appUrl).origin) {
-    return true;
-  }
+  return ALLOWED_ORIGIN_PATTERNS.some((pattern) =>
+    typeof pattern === 'string' ? origin === pattern : pattern.test(origin)
+  );
+}
 
-  // Development localhost allowance
+function getSafeBaseOrigin(request: NextRequest): string {
   if (process.env.NODE_ENV === 'development') {
-    if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
-      return true;
+    const reqOrigin = request.nextUrl.origin;
+    if (LOCALHOST_ORIGIN_PATTERNS.some((p) => p.test(reqOrigin))) {
+      return reqOrigin;
     }
   }
-
-  return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
+  return APP_ORIGIN;
 }
 
 function hasConfiguredSupabaseEnv(): { configured: boolean; url: string; anonKey: string } {
@@ -98,13 +100,11 @@ async function verifyProtectedRouteSession(
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const origin = request.headers.get('origin');
-  const host = request.headers.get('host') || '';
   const proto = request.headers.get('x-forwarded-proto');
 
-  // 1. Production SSL/HTTPS Force Redirect
+  // 1. Production SSL/HTTPS Force Redirect (strictly pinned to APP_HOST, never raw Host header)
   if (process.env.NODE_ENV === 'production' && proto === 'http') {
-    const targetHost = host || 'repopulse-ai.singhnaveen360.workers.dev';
-    return NextResponse.redirect(`https://${targetHost}${pathname}${search}`, {
+    return NextResponse.redirect(`https://${APP_HOST}${pathname}${search}`, {
       status: 301,
     });
   }
@@ -127,12 +127,11 @@ export async function proxy(request: NextRequest) {
   // 3. CORS Preflight & Handling for API Routes
   if (pathname.startsWith('/api')) {
     const allowed = isOriginAllowed(origin);
-    const defaultOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com';
-    const corsOrigin = allowed && origin ? origin : defaultOrigin;
+    const corsOrigin = allowed && origin ? origin : APP_ORIGIN;
 
     const allowedHeaders = isTestHarnessEnabled()
-      ? 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept, x-test-user-id, x-mock-user-id'
-      : 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept';
+      ? 'Content-Type, Authorization, x-dodo-signature, Accept, x-test-user-id, x-mock-user-id'
+      : 'Content-Type, Authorization, x-dodo-signature, Accept';
 
     // Handle preflight OPTIONS request
     if (request.method === 'OPTIONS') {
@@ -175,7 +174,7 @@ export async function proxy(request: NextRequest) {
     const response = NextResponse.next();
     const authCheck = await verifyProtectedRouteSession(request, response);
     if (!authCheck.authenticated) {
-      const loginUrl = new URL('/auth/login', request.url);
+      const loginUrl = new URL('/auth/login', getSafeBaseOrigin(request));
       loginUrl.searchParams.set('redirect', `${pathname}${search}`);
       return NextResponse.redirect(loginUrl);
     }

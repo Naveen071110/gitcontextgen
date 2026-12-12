@@ -1,3 +1,5 @@
+import pako from 'pako';
+
 /**
  * Kroki Diagram Rendering Integration
  * Converts Mermaid.js diagrams into direct SVG/PNG images via Kroki API
@@ -34,16 +36,12 @@ function encodeDiagram(source: string): string {
 
   // 2. Synchronous pako deflate (isomorphic for browser & workers)
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const pako = require('pako');
-    if (typeof pako?.deflate === 'function') {
-      const compressed: Uint8Array = pako.deflate(new TextEncoder().encode(source), { level: 9 });
-      let binary = '';
-      for (let i = 0; i < compressed.length; i++) {
-        binary += String.fromCharCode(compressed[i]);
-      }
-      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const compressed: Uint8Array = pako.deflate(new TextEncoder().encode(source), { level: 9 });
+    let binary = '';
+    for (let i = 0; i < compressed.length; i++) {
+      binary += String.fromCharCode(compressed[i]);
     }
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   } catch {
     // Fall through to safe uncompressed fallback
   }

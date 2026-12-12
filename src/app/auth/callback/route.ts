@@ -2,6 +2,25 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createProject } from '@/lib/db';
 import { isValidGitHubOwner, isValidGitHubRepo, sanitizeRedirectPath } from '@/lib/github';
+import { APP_HOST, APP_ORIGIN } from '@/lib/config';
+
+function resolveSafeRedirectOrigin(request: Request): string {
+  if (process.env.NODE_ENV === 'development') {
+    try {
+      const reqUrl = new URL(request.url);
+      if (
+        reqUrl.host === APP_HOST ||
+        /^localhost(?::\d+)?$/i.test(reqUrl.host) ||
+        /^127\.0\.0\.1(?::\d+)?$/i.test(reqUrl.host)
+      ) {
+        return reqUrl.origin;
+      }
+    } catch {
+      // Fall back to APP_ORIGIN
+    }
+  }
+  return APP_ORIGIN;
+}
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -12,6 +31,8 @@ export async function GET(request: Request) {
 
   // Enforce safe relative path: single leading '/', reject '//', schemes, or backslashes
   let safeNext = sanitizeRedirectPath(rawNext, '/dashboard');
+
+  const redirectOrigin = resolveSafeRedirectOrigin(request);
 
   if (code) {
     const supabase = await createClient();
@@ -40,27 +61,10 @@ export async function GET(request: Request) {
         }
       }
 
-      const forwardedHost = request.headers.get('x-forwarded-host');
-      const isLocalEnv = process.env.NODE_ENV === 'development';
-      
-      if (isLocalEnv) {
-        return NextResponse.redirect(`${origin}${safeNext}`);
-      } else {
-        const configuredHost = new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com').host;
-        const allowedHost =
-          forwardedHost && (
-            forwardedHost === 'gitcontextgen.com' ||
-            forwardedHost.endsWith('.gitcontextgen.com') ||
-            forwardedHost.includes('workers.dev') ||
-            forwardedHost === configuredHost
-          )
-            ? forwardedHost
-            : configuredHost;
-        return NextResponse.redirect(`https://${allowedHost}${safeNext}`);
-      }
+      return NextResponse.redirect(`${redirectOrigin}${safeNext}`);
     }
   }
 
   // Return the user to an error page with instructions
-  return NextResponse.redirect(`${origin}/auth/login?error=Could+not+authenticate+with+GitHub`);
+  return NextResponse.redirect(`${redirectOrigin}/auth/login?error=Could+not+authenticate+with+GitHub`);
 }

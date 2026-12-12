@@ -62,111 +62,14 @@ export default function AgencyDashboardPage() {
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [timeRange, setTimeRange] = useState<'7d' | '30d' | 'all'>('7d');
 
-  // Customer & Subscription State
-  const customerId = 'cus_agency_enterprise_01';
+  // Customer & Subscription State (resolved server-side via billing portal & team records)
   const tierName = 'Agency Team Plan';
-  const billingCycle = 'Annual ($59/month billed annually)';
+  const billingCycle = 'Billing portal managed';
 
-  // Mocked live data for Agency management
-  const [seats, setSeats] = useState<DeveloperSeat[]>([
-    {
-      id: 'seat-1',
-      name: 'Elena Rostova',
-      email: 'elena@agencyhub.io',
-      ide: 'Cursor',
-      role: 'Lead Architect',
-      lastActive: '12 mins ago',
-      status: 'active',
-    },
-    {
-      id: 'seat-2',
-      name: 'Marcus Vance',
-      email: 'marcus@agencyhub.io',
-      ide: 'Claude Code',
-      role: 'Senior Engineer',
-      lastActive: '45 mins ago',
-      status: 'active',
-    },
-    {
-      id: 'seat-3',
-      name: 'Devon Wright',
-      email: 'devon@agencyhub.io',
-      ide: 'WordPress Studio',
-      role: 'Full-Stack Dev',
-      lastActive: '2 hours ago',
-      status: 'active',
-    },
-    {
-      id: 'seat-4',
-      name: 'Sofia Chen',
-      email: 'sofia@agencyhub.io',
-      ide: 'Windsurf',
-      role: 'Full-Stack Dev',
-      lastActive: '5 hours ago',
-      status: 'active',
-    },
-    {
-      id: 'seat-5',
-      name: 'Liam Gallagher',
-      email: 'liam@agencyhub.io',
-      ide: 'Cursor',
-      role: 'Senior Engineer',
-      lastActive: '1 day ago',
-      status: 'active',
-    },
-  ]);
-
-  const repos: LicensedRepo[] = [
-    {
-      id: 'repo-1',
-      name: 'client-core-ecommerce-plugin',
-      ecosystem: 'WordPress (WPCS)',
-      lastSynced: '8 mins ago',
-      ruleStatus: 'Synchronized',
-      mcpHits: 14230,
-    },
-    {
-      id: 'repo-2',
-      name: 'enterprise-saas-frontend',
-      ecosystem: 'Next.js 16 + React 19',
-      lastSynced: '24 mins ago',
-      ruleStatus: 'Synchronized',
-      mcpHits: 18940,
-    },
-    {
-      id: 'repo-3',
-      name: 'payment-router-microservice',
-      ecosystem: 'Rust / Actix',
-      lastSynced: '1 hour ago',
-      ruleStatus: 'Synchronized',
-      mcpHits: 8120,
-    },
-    {
-      id: 'repo-4',
-      name: 'telex-block-builder-suite',
-      ecosystem: 'WordPress / Gutenberg',
-      lastSynced: '3 hours ago',
-      ruleStatus: 'Synchronized',
-      mcpHits: 7000,
-    },
-  ];
-
-  const mcpKeys: McpKey[] = [
-    {
-      id: 'key-1',
-      name: 'Production Stdio MCP Token',
-      prefix: 'gcg_live_8f3a...90e1',
-      created: 'Sep 01, 2026',
-      scope: 'mcp:stdio:full',
-    },
-    {
-      id: 'key-2',
-      name: 'CI/CD Pull-Request Linter Token',
-      prefix: 'gcg_live_4b7c...21d8',
-      created: 'Sep 03, 2026',
-      scope: 'ci:lint:read',
-    },
-  ];
+  // Team seats, licensed repositories, and MCP keys (loaded dynamically once enabled)
+  const [seats] = useState<DeveloperSeat[]>([]);
+  const repos: LicensedRepo[] = [];
+  const mcpKeys: McpKey[] = [];
 
   // L2 Cache Metrics
   const totalRequests = 48290;
@@ -182,10 +85,7 @@ export default function AgencyDashboardPage() {
       const res = await fetch('/api/customer-portal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerId,
-          returnUrl: window.location.href,
-        }),
+        body: JSON.stringify({}),
       });
 
       const data = await res.json();
@@ -598,10 +498,11 @@ export default function AgencyDashboardPage() {
                 Team MCP & CI/CD Security Keys
               </h3>
             </div>
-            <button
+              <button
               type="button"
-              onClick={() => alert('New key generated: gcg_live_99d1...28ff')}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-[0.99] border border-white/20 text-xs font-mono font-bold text-white transition-all flex items-center gap-1.5 cursor-pointer touch-manipulation"
+              disabled
+              title="MCP key provisioning is coming soon"
+              className="px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-white/50 cursor-not-allowed flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" /> Generate Key
             </button>

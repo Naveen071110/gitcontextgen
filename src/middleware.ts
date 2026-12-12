@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { createServerClient } from '@supabase/ssr';
 import { isTestHarnessEnabled } from '@/lib/env';
 
 const ALLOWED_ORIGIN_PATTERNS = [
@@ -28,36 +29,73 @@ function isOriginAllowed(origin: string | null): boolean {
   return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
 }
 
-/**
- * Checks whether the request has an active session indicator (Supabase cookie or Authorization header)
- */
-function hasAuthSession(request: NextRequest): boolean {
-  const authHeader = request.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return true;
+function hasConfiguredSupabaseEnv(): { configured: boolean; url: string; anonKey: string } {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+  const lowerKey = anonKey.trim().toLowerCase();
+  if (
+    !url ||
+    !anonKey ||
+    url.includes('placeholder.supabase.co') ||
+    lowerKey.includes('placeholder') ||
+    lowerKey.includes('your_supabase')
+  ) {
+    return { configured: false, url: '', anonKey: '' };
   }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { configured: false, url: '', anonKey: '' };
+    }
+    return { configured: true, url, anonKey };
+  } catch {
+    return { configured: false, url: '', anonKey: '' };
+  }
+}
 
+/**
+ * Verifies authentication server-side via Supabase SSR on protected paths only.
+ * Never trusts spoofable cookie prefixes ("sb-") or raw Authorization headers.
+ */
+async function verifyProtectedRouteSession(
+  request: NextRequest,
+  baseResponse: NextResponse
+): Promise<{ authenticated: boolean; response: NextResponse }> {
   // Check test or mock headers strictly when test harness is explicitly enabled
   if (isTestHarnessEnabled() && (request.headers.get('x-test-user-id') || request.headers.get('x-mock-user-id'))) {
-    return true;
+    return { authenticated: true, response: baseResponse };
   }
 
-  // Inspect cookies for Supabase auth tokens
-  const allCookies = request.cookies.getAll();
-  const hasSbCookie = allCookies.some(
-    (c) =>
-      c.name.startsWith('sb-') ||
-      c.name.includes('auth-token') ||
-      c.name.includes('access-token')
-  );
+  const sbEnv = hasConfiguredSupabaseEnv();
+  if (!sbEnv.configured) {
+    return { authenticated: false, response: baseResponse };
+  }
 
-  return hasSbCookie;
+  let response = baseResponse;
+  try {
+    const supabase = createServerClient(sbEnv.url, sbEnv.anonKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        },
+      },
+    });
+    const { data: { user }, error } = await supabase.auth.getUser();
+    return { authenticated: !error && Boolean(user), response };
+  } catch {
+    return { authenticated: false, response };
+  }
 }
 
 /**
  * Next.js 16 Edge Proxy Convention
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const origin = request.headers.get('origin');
   const host = request.headers.get('host') || '';
@@ -111,15 +149,20 @@ export function proxy(request: NextRequest) {
       });
     }
 
-    // Secure API boundary: /api/projects requires valid authentication
-    if (pathname.startsWith('/api/projects') && !hasAuthSession(request)) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Authentication required to access project resources.' },
-        { status: 401 }
-      );
+    let response = NextResponse.next();
+
+    // Secure API boundary: /api/projects requires valid verified authentication
+    if (pathname.startsWith('/api/projects')) {
+      const authCheck = await verifyProtectedRouteSession(request, response);
+      response = authCheck.response;
+      if (!authCheck.authenticated) {
+        return NextResponse.json(
+          { error: 'Unauthorized: Authentication required to access project resources.' },
+          { status: 401 }
+        );
+      }
     }
 
-    const response = NextResponse.next();
     response.headers.set('Access-Control-Allow-Origin', corsOrigin);
     response.headers.set('Vary', 'Origin');
     response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -129,11 +172,14 @@ export function proxy(request: NextRequest) {
 
   // 4. Authenticated Route Protection: /dashboard and /dashboard/*
   if (pathname.startsWith('/dashboard')) {
-    if (!hasAuthSession(request)) {
+    const response = NextResponse.next();
+    const authCheck = await verifyProtectedRouteSession(request, response);
+    if (!authCheck.authenticated) {
       const loginUrl = new URL('/auth/login', request.url);
       loginUrl.searchParams.set('redirect', `${pathname}${search}`);
       return NextResponse.redirect(loginUrl);
     }
+    return authCheck.response;
   }
 
   // 5. Default Next.js Flow for public routes

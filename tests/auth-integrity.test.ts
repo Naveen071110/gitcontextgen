@@ -1,3 +1,6 @@
+process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+process.env.ALLOW_TEST_HEADERS = 'true';
+
 import assert from 'assert';
 import { POST, GET, DELETE, PATCH } from '../src/app/api/projects/route';
 

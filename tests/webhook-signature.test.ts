@@ -1,3 +1,6 @@
+process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+process.env.ALLOW_TEST_HEADERS = 'true';
+
 import assert from 'assert';
 import crypto from 'crypto';
 import { POST, resetIdempotencyCacheForTesting } from '../src/app/api/webhooks/dodo/route';

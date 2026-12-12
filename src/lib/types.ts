@@ -6,7 +6,7 @@ export interface Project {
   slug: string;
   status?: 'analyzing' | 'completed' | 'failed';
   analysis_results?: AnalyzedCodebaseOutputs;
-  webhook_secret: string;
+  webhook_secret?: string;
   branding_color: string;
   audience_tone?: 'technical' | 'marketing';
   created_at?: string;

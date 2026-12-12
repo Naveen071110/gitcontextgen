@@ -35,13 +35,18 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+function sanitizeProjectForStorage(project: Project): Project {
+  const { webhook_secret: _omitSecret, ...safeProject } = project;
+  return safeProject;
+}
+
 function getStoredProjects(userId: string): Project[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(`gitcontextgen_projects_${userId}`);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(sanitizeProjectForStorage) : [];
   } catch {
     return [];
   }
@@ -50,7 +55,8 @@ function getStoredProjects(userId: string): Project[] {
 function saveStoredProjects(userId: string, projects: Project[]): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(`gitcontextgen_projects_${userId}`, JSON.stringify(projects));
+    const safeProjects = projects.map(sanitizeProjectForStorage);
+    localStorage.setItem(`gitcontextgen_projects_${userId}`, JSON.stringify(safeProjects));
   } catch (err) {
     console.warn('Failed to save to localStorage:', err);
   }

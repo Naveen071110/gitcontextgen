@@ -39,10 +39,14 @@ function assertDevMockStoreAllowed(): void {
 // Projects
 // ---------------------------------------------------------------------------
 
+const SAFE_PROJECT_LIST_COLUMNS =
+  'id, user_id, repo_name, repo_url, slug, status, analysis_results, branding_color, audience_tone, created_at';
+
 export async function getUserProjects(scopedUserId?: string): Promise<Project[]> {
   if (!isSupabaseConfigured()) {
     assertDevMockStoreAllowed();
-    return scopedUserId ? MockStore.getProjects(scopedUserId) : [];
+    if (!scopedUserId) return [];
+    return MockStore.getProjects(scopedUserId).map(({ webhook_secret: _omit, ...safe }) => safe);
   }
 
   try {
@@ -56,7 +60,7 @@ export async function getUserProjects(scopedUserId?: string): Promise<Project[]>
 
     const { data, error } = await supabase
       .from('projects')
-      .select('*')
+      .select(SAFE_PROJECT_LIST_COLUMNS)
       .eq('user_id', activeUserId)
       .order('created_at', { ascending: false });
 

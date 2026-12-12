@@ -3,6 +3,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { Bot, FileCode2, ArrowRight, CheckCircle2, ShieldAlert, Cpu, Sparkles } from 'lucide-react';
+import { APP_URL } from '@/lib/config';
 
 export const metadata: Metadata = {
   title: 'AGENT_README.md Generator | Comprehensive AI Agent Intelligence Dossier',
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'AGENT_README.md Generator | Comprehensive AI Agent Intelligence Dossier',
     description: 'Generate evidence-backed AGENT_README.md context dossiers and multi-agent delegation blueprints for any repository.',
-    url: 'https://gitcontextgen.com/agent-readme-generator',
+    url: `${APP_URL}/agent-readme-generator`,
     siteName: 'GitContextGen',
     type: 'website',
     images: [
@@ -48,12 +49,12 @@ const jsonLd = {
   '@type': 'TechArticle',
   headline: 'AGENT_README.md Specification Generator for Autonomous AI Coding Agents',
   description: 'Automated tool to create comprehensive AGENT_README.md context dossiers and multi-agent delegation blueprints from GitHub repositories.',
-  url: 'https://gitcontextgen.com/agent-readme-generator',
+  url: `${APP_URL}/agent-readme-generator`,
   inLanguage: 'en-US',
   author: {
     '@type': 'Organization',
     name: 'GitContextGen',
-    url: 'https://gitcontextgen.com',
+    url: APP_URL,
   },
 };
 

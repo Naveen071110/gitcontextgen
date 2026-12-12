@@ -30,6 +30,7 @@ export function saveCliConfig(config) {
 }
 export async function verifyLicenseKey(licenseKey, apiBaseUrl) {
     const baseUrl = apiBaseUrl ||
+        process.env.GITCONTEXTGEN_URL ||
         process.env.GITCONTEXTGEN_API_URL ||
         process.env.NEXT_PUBLIC_APP_URL ||
         'https://gitcontextgen.com';

@@ -55,7 +55,7 @@ export default function Footer() {
             <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500 inline-block animate-pulse shrink-0" />
             <span>by</span>
             <a
-              href="https://naveenguru.vercel.app"
+              href="https://naveensingh.guru"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-white/90 hover:text-cyan-400 transition-colors inline-flex items-center gap-1 group/author underline decoration-white/20 hover:decoration-cyan-400 underline-offset-4"

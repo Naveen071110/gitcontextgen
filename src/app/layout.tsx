@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Instrument_Serif } from "next/font/google";
+import { APP_URL } from "@/lib/config";
 import "./globals.css";
 
 const inter = Inter({
@@ -20,7 +21,7 @@ const instrumentSerif = Instrument_Serif({
   style: ["normal", "italic"],
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://gitcontextgen.com";
+const siteUrl = APP_URL;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

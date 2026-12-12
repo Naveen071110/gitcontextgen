@@ -3,8 +3,9 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { ShieldCheck, FileCode2, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { APP_URL } from '@/lib/config';
 
-const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com';
+const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
   title: 'AGENTS.md Generator | Free Vendor-Neutral AI Agent Context Spec',

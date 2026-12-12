@@ -1,4 +1,5 @@
 import { MetadataRoute } from 'next';
+import { APP_URL } from '@/lib/config';
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -7,6 +8,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: ['/api/', '/auth/', '/dashboard/'],
     },
-    sitemap: `${process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com'}/sitemap.xml`,
+    sitemap: `${APP_URL}/sitemap.xml`,
   };
 }

@@ -6,15 +6,14 @@ export interface SendEmailPayload {
 }
 
 export async function sendBroadcastEmail(payload: SendEmailPayload): Promise<{ success: boolean; data?: any; error?: string }> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = payload.from || process.env.RESEND_FROM_EMAIL || 'updates@repopulse.ai';
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const fromEmail = (payload.from || process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL || '').trim();
 
-  if (!apiKey) {
-    console.log('[Resend Mock Dispatch] RESEND_API_KEY is not configured.');
-    console.log(`[Resend Mock Email] Recipients: ${payload.to.length} | Subject: ${payload.subject}`);
+  if (!apiKey || !fromEmail) {
+    console.warn('[Resend Disabled] Email sending skipped (RESEND_API_KEY or EMAIL_FROM is not configured).');
     return {
-      success: true,
-      data: { id: 'mock_email_id_' + Date.now(), message: 'Mock email logged to server console.' }
+      success: false,
+      error: 'Email sending is not configured.',
     };
   }
 

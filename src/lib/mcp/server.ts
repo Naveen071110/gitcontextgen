@@ -2,6 +2,7 @@
  * MCP Server Client Helper & License Verification Interface
  */
 import { isTestHarnessEnabled } from '../env';
+import { APP_ORIGIN } from '../config';
 
 export interface McpLicenseCheckResult {
   valid: boolean;
@@ -17,8 +18,7 @@ export async function verifyMcpLicense(
   const baseUrl =
     apiBaseUrl ||
     process.env.GITCONTEXTGEN_API_URL ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    'https://gitcontextgen.com';
+    APP_ORIGIN;
 
   try {
     const res = await fetch(`${baseUrl}/api/verify-license`, {

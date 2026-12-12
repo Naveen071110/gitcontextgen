@@ -46,6 +46,7 @@ export async function verifyLicenseKey(
 ): Promise<{ valid: boolean; plan?: string; error?: string }> {
   const baseUrl =
     apiBaseUrl ||
+    process.env.GITCONTEXTGEN_URL ||
     process.env.GITCONTEXTGEN_API_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
     'https://gitcontextgen.com';

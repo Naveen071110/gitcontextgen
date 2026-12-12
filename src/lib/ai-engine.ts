@@ -164,15 +164,18 @@ ${readmeContent ? `README Content:\n${readmeContent}\n` : ''}`;
 
   if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
     try {
-      const response = await deepseek.chat.completions.create({
-        model: 'deepseek-chat',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        response_format: { type: 'json_object' },
-        temperature: 0.1,
-      });
+      const response = await deepseek.chat.completions.create(
+        {
+          model: 'deepseek-chat',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.1,
+        },
+        { timeout: 15000, signal: AbortSignal.timeout(15000) }
+      );
 
       const rawJson = response.choices[0]?.message?.content;
       if (rawJson) {
@@ -262,14 +265,17 @@ CRITICAL RULES:
 
   if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
     try {
-      const response = await deepseek.chat.completions.create({
-        model: 'deepseek-chat',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.1,
-      });
+      const response = await deepseek.chat.completions.create(
+        {
+          model: 'deepseek-chat',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.1,
+        },
+        { timeout: 15000, signal: AbortSignal.timeout(15000) }
+      );
 
       const content = response.choices[0]?.message?.content;
       if (content) {
@@ -324,14 +330,17 @@ Format output into markdown sections:
 
   if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
     try {
-      const response = await deepseek.chat.completions.create({
-        model: 'deepseek-chat',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.3,
-      });
+      const response = await deepseek.chat.completions.create(
+        {
+          model: 'deepseek-chat',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.3,
+        },
+        { timeout: 15000, signal: AbortSignal.timeout(15000) }
+      );
 
       const content = response.choices[0]?.message?.content;
       if (content) {

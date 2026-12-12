@@ -25,6 +25,7 @@ export async function verifyMcpLicense(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ licenseKey }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {

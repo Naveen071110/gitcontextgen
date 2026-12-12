@@ -54,7 +54,11 @@ export async function createClient() {
           if (typeof url === 'string' && url.includes('placeholder.supabase.co')) {
             return Promise.reject(new Error('Supabase not configured (placeholder URL)'));
           }
-          return fetch(url, { ...options, cache: 'no-store' });
+          return fetch(url, {
+            ...options,
+            cache: 'no-store',
+            signal: options.signal || AbortSignal.timeout(10000),
+          });
         },
       },
     }
@@ -74,7 +78,11 @@ export function createAdminClient() {
         if (typeof url === 'string' && url.includes('placeholder.supabase.co')) {
           return Promise.reject(new Error('Supabase not configured (placeholder URL)'));
         }
-        return fetch(url, { ...options, cache: 'no-store' });
+        return fetch(url, {
+          ...options,
+          cache: 'no-store',
+          signal: options.signal || AbortSignal.timeout(10000),
+        });
       },
     },
   });

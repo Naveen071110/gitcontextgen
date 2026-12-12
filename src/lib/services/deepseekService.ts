@@ -438,6 +438,7 @@ export async function verifyTurnstileToken(
         response: token,
         ...(ip ? { remoteip: ip } : {}),
       }),
+      signal: AbortSignal.timeout(5000),
     });
 
     const outcome = await res.json();

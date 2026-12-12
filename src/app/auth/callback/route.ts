@@ -1,25 +1,24 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createProject } from '@/lib/db';
+import { isValidGitHubOwner, isValidGitHubRepo, sanitizeRedirectPath } from '@/lib/github';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const rawNext = searchParams.get('next') ?? '/dashboard';
+  const rawNext = searchParams.get('next');
   const saveOwner = searchParams.get('save_owner');
   const saveRepo = searchParams.get('save_repo');
 
-  // Enforce safe relative path: reject protocol-relative (//), external schemes (:), or backslashes
-  let safeNext = (rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes(':') && !rawNext.includes('\\'))
-    ? rawNext
-    : '/dashboard';
+  // Enforce safe relative path: single leading '/', reject '//', schemes, or backslashes
+  let safeNext = sanitizeRedirectPath(rawNext, '/dashboard');
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      // Auto-save repository for guest on their first sign-up / login
-      if (saveOwner && saveRepo) {
+      // Auto-save repository for guest on their first sign-up / login (strictly validated)
+      if (isValidGitHubOwner(saveOwner) && isValidGitHubRepo(saveRepo)) {
         try {
           const { data: { user } } = await supabase.auth.getUser();
           if (user) {

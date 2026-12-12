@@ -3,7 +3,7 @@ export const revalidate = 0;
 
 import { NextResponse } from 'next/server';
 import { analyzeRepositoryAction } from '@/lib/actions';
-import { withTimeout } from '@/lib/github';
+import { isValidGitHubOwner, isValidGitHubRepo, withTimeout } from '@/lib/github';
 import { createClient } from '@/lib/supabase/server';
 import { getUserSubscriptionDb } from '@/lib/db';
 import { isTestHarnessEnabled } from '@/lib/env';
@@ -70,6 +70,12 @@ export async function GET(req: Request) {
 
     let targetUrl = repoUrl;
     if (!targetUrl && owner && repo) {
+      if (!isValidGitHubOwner(owner) || !isValidGitHubRepo(repo)) {
+        return NextResponse.json(
+          { error: 'Invalid GitHub owner or repository name.', requestId },
+          { status: 400 }
+        );
+      }
       targetUrl = `https://github.com/${owner}/${repo}`;
     }
 
@@ -125,7 +131,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid JSON request body', requestId }, { status: 400 });
     }
 
-    const targetUrl = body.url || body.repoUrl || body.repo_url || (body.owner && body.repo ? `https://github.com/${body.owner}/${body.repo}` : null);
+    let targetUrl = body.url || body.repoUrl || body.repo_url || null;
+    if (!targetUrl && body.owner && body.repo) {
+      if (!isValidGitHubOwner(body.owner) || !isValidGitHubRepo(body.repo)) {
+        return NextResponse.json(
+          { error: 'Invalid GitHub owner or repository name.', requestId },
+          { status: 400 }
+        );
+      }
+      targetUrl = `https://github.com/${body.owner}/${body.repo}`;
+    }
     if (!targetUrl) {
       return NextResponse.json(
         { error: 'Repository URL is required. Provide { "url": "https://github.com/owner/repo" }', requestId },

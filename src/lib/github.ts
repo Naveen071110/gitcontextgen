@@ -5,8 +5,37 @@ export interface ParsedRepoUrl {
   repo: string;
 }
 
-const GITHUB_NAME_REGEX = /^[a-zA-Z0-9_.-]+$/;
+export const GITHUB_OWNER_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const GITHUB_REPO_REGEX = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 const DEFAULT_FETCH_TIMEOUT_MS = 10000;
+
+export function isValidGitHubOwner(owner: unknown): owner is string {
+  return typeof owner === 'string' && GITHUB_OWNER_REGEX.test(owner);
+}
+
+export function isValidGitHubRepo(repo: unknown): repo is string {
+  return (
+    typeof repo === 'string' &&
+    repo !== '.' &&
+    repo !== '..' &&
+    GITHUB_REPO_REGEX.test(repo)
+  );
+}
+
+export function sanitizeRedirectPath(rawNext: string | null | undefined, fallback = '/dashboard'): string {
+  if (!rawNext || typeof rawNext !== 'string') return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith('/')) return fallback;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return fallback;
+  if (trimmed.includes(':') || trimmed.includes('\\') || /[\x00-\x1f\x7f]/.test(trimmed)) return fallback;
+  try {
+    const parsed = new URL(trimmed, 'https://example.invalid');
+    if (parsed.origin !== 'https://example.invalid') return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
+}
 
 export function withTimeout<T>(
   promise: Promise<T>,
@@ -56,7 +85,7 @@ export function parseGitHubUrl(url: string): ParsedRepoUrl | null {
       repo = repo.slice(0, -4);
     }
 
-    if (owner && repo && GITHUB_NAME_REGEX.test(owner) && GITHUB_NAME_REGEX.test(repo)) {
+    if (owner && repo && isValidGitHubOwner(owner) && isValidGitHubRepo(repo)) {
       return { owner, repo };
     }
     return null;
@@ -134,6 +163,13 @@ export async function fetchGitHubRepoDetails(
   repo: string,
   userToken?: string
 ): Promise<FetchRepoDetailsResult> {
+  if (!isValidGitHubOwner(owner) || !isValidGitHubRepo(repo)) {
+    throw new Error('Invalid GitHub repository owner or name.');
+  }
+
+  const encodedOwner = encodeURIComponent(owner);
+  const encodedRepo = encodeURIComponent(repo);
+
   const headers: Record<string, string> = {
     'User-Agent': 'RepoPulse-AI-App',
     'Accept': 'application/vnd.github.v3+json',
@@ -145,7 +181,7 @@ export async function fetchGitHubRepoDetails(
   }
 
   // 1. Fetch Repository Info
-  const repoRes = await fetchWithTimeout(`https://api.github.com/repos/${owner}/${repo}`, {
+  const repoRes = await fetchWithTimeout(`https://api.github.com/repos/${encodedOwner}/${encodedRepo}`, {
     headers,
     next: { revalidate: 3600 },
   });
@@ -166,8 +202,10 @@ export async function fetchGitHubRepoDetails(
     ? repoData.license.spdx_id
     : null;
 
+  const encodedBranch = encodeURIComponent(defaultBranch);
+
   // 2. Fetch Recursive Git Tree
-  const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${defaultBranch}?recursive=1`;
+  const treeUrl = `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/git/trees/${encodedBranch}?recursive=1`;
   const treeRes = await withTimeout(
     fetchWithTimeout(treeUrl, { headers, next: { revalidate: 3600 } }, 18000),
     20000,
@@ -218,7 +256,7 @@ export async function fetchGitHubRepoDetails(
     (async () => {
       try {
         const readmeRes = await fetchWithTimeout(
-          `https://api.github.com/repos/${owner}/${repo}/readme`,
+          `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/readme`,
           { headers: { ...headers, Accept: 'application/vnd.github.v3.raw' }, next: { revalidate: 3600 } },
           6000
         );
@@ -236,7 +274,7 @@ export async function fetchGitHubRepoDetails(
       try {
         if (hasPkgJson) {
           const pkgRes = await fetchWithTimeout(
-            `https://api.github.com/repos/${owner}/${repo}/contents/package.json`,
+            `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/contents/package.json`,
             { headers: { ...headers, Accept: 'application/vnd.github.v3.raw' }, next: { revalidate: 3600 } },
             6000
           );
@@ -254,7 +292,7 @@ export async function fetchGitHubRepoDetails(
         } else if (hasReqs) {
           eco = 'PyPI';
           const reqRes = await fetchWithTimeout(
-            `https://api.github.com/repos/${owner}/${repo}/contents/requirements.txt`,
+            `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/contents/requirements.txt`,
             { headers: { ...headers, Accept: 'application/vnd.github.v3.raw' }, next: { revalidate: 3600 } },
             6000
           );
@@ -272,7 +310,7 @@ export async function fetchGitHubRepoDetails(
         } else if (hasCargo) {
           eco = 'crates.io';
           const cargoRes = await fetchWithTimeout(
-            `https://api.github.com/repos/${owner}/${repo}/contents/Cargo.toml`,
+            `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/contents/Cargo.toml`,
             { headers: { ...headers, Accept: 'application/vnd.github.v3.raw' }, next: { revalidate: 3600 } },
             6000
           );
@@ -282,7 +320,7 @@ export async function fetchGitHubRepoDetails(
         } else if (hasGoMod) {
           eco = 'Go';
           const goRes = await fetchWithTimeout(
-            `https://api.github.com/repos/${owner}/${repo}/contents/go.mod`,
+            `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/contents/go.mod`,
             { headers: { ...headers, Accept: 'application/vnd.github.v3.raw' }, next: { revalidate: 3600 } },
             6000
           );
@@ -299,7 +337,7 @@ export async function fetchGitHubRepoDetails(
     (async () => {
       try {
         const commitsRes = await fetchWithTimeout(
-          `https://api.github.com/repos/${owner}/${repo}/commits?per_page=10`,
+          `https://api.github.com/repos/${encodedOwner}/${encodedRepo}/commits?per_page=10`,
           { headers, next: { revalidate: 3600 } },
           5000
         );

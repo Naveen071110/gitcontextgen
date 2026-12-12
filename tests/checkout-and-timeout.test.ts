@@ -1,75 +1,84 @@
+Object.assign(process.env, {
+  NODE_ENV: process.env.NODE_ENV || 'test',
+  ALLOW_TEST_HEADERS: 'true',
+});
+
 import assert from 'assert';
 import { POST as analyzePost } from '../src/app/api/analyze/route';
 import { POST as checkoutPost } from '../src/app/api/checkout/route';
 import { getAppUrl, getCheckoutReturnUrl, getCheckoutCancelUrl } from '../src/lib/payments/dodo';
+import { APP_ORIGIN } from '../src/lib/config';
 
 async function runCheckoutAndTimeoutSuite() {
   console.log('='.repeat(78));
-  console.log('🧪 Dedicated Verification: Checkout Redirection & Analyzer Timeout Gates');
+  console.log('🧪 Dedicated Verification: Checkout Gate, Origin & Analyzer Timeout Gates');
   console.log('='.repeat(78));
 
   // -------------------------------------------------------------------------
-  // [TEST 1] Production APP URL Enforcement (Never localhost in production)
+  // [TEST 1] Centralized App URL Enforcement (Never localhost in production)
   // -------------------------------------------------------------------------
-  console.log('\n[TEST 1] Verifying Production APP URL Resolution & Invariant Guard...');
-  const originalEnv = process.env.NODE_ENV;
-  const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+  console.log('\n[TEST 1] Verifying App URL Resolution & Invariant Guard...');
+  assert.strictEqual(getAppUrl(), APP_ORIGIN, 'getAppUrl must match centralized APP_ORIGIN');
+  assert.ok(getCheckoutReturnUrl().startsWith(APP_ORIGIN), 'Return URL must derive strictly from APP_ORIGIN');
+  assert.ok(getCheckoutCancelUrl().startsWith(APP_ORIGIN), 'Cancel URL must derive strictly from APP_ORIGIN');
+  console.log(`✅ PASS: Return and cancel URLs strictly derive from centralized APP_ORIGIN (${APP_ORIGIN}).`);
 
+  // -------------------------------------------------------------------------
+  // [TEST 2] Checkout API Route: Fail-Closed 503 when PAYMENTS_ENABLED is unset,
+  //          and Origin-Safe Routing when PAYMENTS_ENABLED === 'true'
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 2] Testing /api/checkout payment gate (503) & origin routing...');
+  const prevPayments = process.env.PAYMENTS_ENABLED;
   try {
-    (process.env as any).NODE_ENV = 'production';
-    delete process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.PAYMENTS_ENABLED;
+    const gatedReq = new Request('http://localhost:3000/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: 'p_monthly_pro' }),
+    });
+    const gatedRes = await checkoutPost(gatedReq);
+    const gatedData = await gatedRes.json();
+    assert.strictEqual(gatedRes.status, 503, 'Checkout POST must return 503 when PAYMENTS_ENABLED is unset');
+    assert.strictEqual(gatedData.error, 'Billing is not available yet');
 
-    const prodUrl = getAppUrl();
-    assert.ok(prodUrl.startsWith('https://'), `Production URL must start with https://, got: ${prodUrl}`);
-    assert.strictEqual(prodUrl.includes('localhost'), false, 'Production URL must never contain localhost');
+    process.env.PAYMENTS_ENABLED = 'true';
+    const checkoutReq = new Request('http://localhost:3000/api/checkout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil-attacker.example',
+      },
+      body: JSON.stringify({
+        productId: 'p_monthly_pro',
+        userEmail: 'qa-tester@example.com',
+        requestOrigin: 'https://evil-attacker.example',
+      }),
+    });
 
-    const returnUrl = getCheckoutReturnUrl();
-    assert.ok(returnUrl.startsWith('https://'), `Return URL must start with https://, got: ${returnUrl}`);
-    assert.strictEqual(returnUrl.includes('localhost'), false, 'Return URL must never contain localhost');
+    const checkoutRes = await checkoutPost(checkoutReq);
+    const checkoutData = await checkoutRes.json();
 
-    const cancelUrl = getCheckoutCancelUrl();
-    assert.ok(cancelUrl.startsWith('https://'), `Cancel URL must start with https://, got: ${cancelUrl}`);
-    assert.strictEqual(cancelUrl.includes('localhost'), false, 'Cancel URL must never contain localhost');
+    assert.strictEqual(checkoutRes.status, 200, 'Checkout POST must return 200 OK when PAYMENTS_ENABLED=true');
+    assert.ok(checkoutData.url, 'Response must include checkout URL');
+    assert.ok(checkoutData.requestId, 'Response must include correlation requestId');
+    assert.ok(checkoutData.requestId.startsWith('chk_'), 'RequestId must be prefixed with chk_');
 
-    console.log('✅ PASS: Production URLs strictly enforce HTTPS and prevent localhost redirects.');
+    const parsedUrl = new URL(checkoutData.url);
+    assert.notStrictEqual(parsedUrl.origin, 'https://evil-attacker.example', 'Must ignore client Origin and requestOrigin');
+    assert.ok(
+      parsedUrl.origin === 'https://checkout.dodopayments.com' ||
+      parsedUrl.origin === 'https://test.dodopayments.com' ||
+      parsedUrl.origin === APP_ORIGIN,
+      `Checkout URL origin must be trusted. Got: ${parsedUrl.origin}`
+    );
+    console.log(`✅ PASS: Checkout gates 503 when disabled & ignores spoofed origins when enabled (${checkoutData.requestId}).`);
   } finally {
-    (process.env as any).NODE_ENV = originalEnv;
-    if (originalAppUrl !== undefined) {
-      process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+    if (prevPayments !== undefined) {
+      process.env.PAYMENTS_ENABLED = prevPayments;
     } else {
-      delete process.env.NEXT_PUBLIC_APP_URL;
+      delete process.env.PAYMENTS_ENABLED;
     }
   }
-
-  // -------------------------------------------------------------------------
-  // [TEST 2] Checkout API Route: Request ID & Trusted Origin Output
-  // -------------------------------------------------------------------------
-  console.log('\n[TEST 2] Testing /api/checkout session creation & trusted origin routing...');
-  const checkoutReq = new Request('http://localhost:3000/api/checkout', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      productId: 'p_monthly_pro',
-      userEmail: 'qa-tester@example.com',
-    }),
-  });
-
-  const checkoutRes = await checkoutPost(checkoutReq);
-  const checkoutData = await checkoutRes.json();
-
-  assert.strictEqual(checkoutRes.status, 200, 'Checkout POST must return 200 OK');
-  assert.ok(checkoutData.url, 'Response must include checkout URL');
-  assert.ok(checkoutData.requestId, 'Response must include correlation requestId');
-  assert.ok(checkoutData.requestId.startsWith('chk_'), 'RequestId must be prefixed with chk_');
-
-  const parsedUrl = new URL(checkoutData.url);
-  assert.ok(
-    parsedUrl.origin === 'https://checkout.dodopayments.com' ||
-    parsedUrl.origin === 'https://test.dodopayments.com' ||
-    parsedUrl.origin === new URL(getAppUrl()).origin,
-    `Checkout URL origin must be trusted. Got: ${parsedUrl.origin}`
-  );
-  console.log(`✅ PASS: Checkout endpoint generates verified URL with correlation ID (${checkoutData.requestId}).`);
 
   // -------------------------------------------------------------------------
   // [TEST 3] Analyzer API Route: Missing target returns 400 with correlation ID

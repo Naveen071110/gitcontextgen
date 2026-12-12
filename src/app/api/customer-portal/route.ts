@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server';
 import DodoPayments from 'dodopayments';
 
-import { isDodoApiKeyPlaceholder, getAppUrl } from '@/lib/payments/dodo';
+import { isDodoApiKeyPlaceholder } from '@/lib/payments/dodo';
 import { createClient } from '@/lib/supabase/server';
 import { getUserSubscriptionDb } from '@/lib/db';
-import { isTestHarnessEnabled } from '@/lib/env';
+import { isTestHarnessEnabled, paymentsEnabled } from '@/lib/env';
+import { APP_ORIGIN } from '@/lib/config';
 
 export async function POST(req: Request) {
+  if (!paymentsEnabled()) {
+    return NextResponse.json({ error: 'Billing is not available yet' }, { status: 503 });
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
 
@@ -38,18 +43,9 @@ export async function POST(req: Request) {
       customerId = body.customerId || 'cus_agency_demo_id';
     }
 
-    const origin = req.headers.get('origin') || req.headers.get('referer');
-    let dynamicOrigin: string | undefined;
-    if (origin) {
-      try {
-        dynamicOrigin = new URL(origin).origin;
-      } catch {}
-    }
-
     const apiKey = process.env.DODO_PAYMENTS_API_KEY?.trim();
-    const defaultBaseUrl = getAppUrl(dynamicOrigin);
     const returnUrl =
-      process.env.DODO_PAYMENTS_RETURN_URL || `${defaultBaseUrl}/dashboard/agency`;
+      process.env.DODO_PAYMENTS_RETURN_URL || `${APP_ORIGIN}/dashboard/agency`;
     const isPlaceholder = isDodoApiKeyPlaceholder(apiKey);
 
     // Development / Sandbox Mock Mode

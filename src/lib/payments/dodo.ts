@@ -1,37 +1,16 @@
 import DodoPayments from 'dodopayments';
+import { APP_ORIGIN } from '@/lib/config';
 
-export function getAppUrl(requestOrigin?: string): string {
-  if (requestOrigin && /^https?:\/\//.test(requestOrigin)) {
-    return requestOrigin.replace(/\/+$/, '');
-  }
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin;
-  }
-  let envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (envUrl === 'undefined' || envUrl === 'null' || !envUrl) {
-    envUrl = undefined;
-  }
-  if (envUrl && /^https?:\/\//.test(envUrl)) {
-    return envUrl.replace(/\/+$/, '');
-  }
-  const isProd = process.env.NODE_ENV === 'production';
-
-  if (isProd) {
-    // Graceful fallback to live Cloudflare Worker when custom domain has not been purchased yet
-    return 'https://repopulse-ai.singhnaveen360.workers.dev';
-  }
-
-  return 'http://localhost:3000';
+export function getAppUrl(): string {
+  return APP_ORIGIN;
 }
 
-export function getCheckoutReturnUrl(customOrigin?: string): string {
-  const appUrl = getAppUrl(customOrigin);
-  return new URL('/dashboard?checkout=success', appUrl).toString();
+export function getCheckoutReturnUrl(): string {
+  return new URL('/dashboard?checkout=success', APP_ORIGIN).toString();
 }
 
-export function getCheckoutCancelUrl(customOrigin?: string): string {
-  const appUrl = getAppUrl(customOrigin);
-  return new URL('/pricing?checkout=cancelled', appUrl).toString();
+export function getCheckoutCancelUrl(): string {
+  return new URL('/pricing?checkout=cancelled', APP_ORIGIN).toString();
 }
 
 export interface DodoCheckoutPayload {
@@ -56,11 +35,10 @@ export function isDodoApiKeyPlaceholder(key?: string): boolean {
   );
 }
 
-export async function createDodoCheckoutSession(payload: DodoCheckoutPayload, requestOrigin?: string) {
+export async function createDodoCheckoutSession(payload: DodoCheckoutPayload) {
   const apiKey = (process.env.DODO_PAYMENTS_API_KEY || '').trim();
   const environment = (process.env.DODO_PAYMENTS_ENVIRONMENT as 'test_mode' | 'live_mode') || 'test_mode';
-  const effectiveOrigin = payload.requestOrigin || requestOrigin;
-  const returnUrl = getCheckoutReturnUrl(effectiveOrigin);
+  const returnUrl = getCheckoutReturnUrl();
 
   let cart: Array<{ product_id: string; quantity: number }> = [];
   if (Array.isArray(payload.productCart) && payload.productCart.length > 0) {

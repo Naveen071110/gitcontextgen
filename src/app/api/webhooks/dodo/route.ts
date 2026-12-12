@@ -7,7 +7,7 @@ import DodoPayments from 'dodopayments';
 import { DODO_PRODUCTS } from '@/lib/products';
 import { SubscriptionTier } from '@/lib/types';
 import { upsertUserSubscriptionDb, addDfyOnboardingDb } from '@/lib/db';
-import { isTestHarnessEnabled } from '@/lib/env';
+import { isTestHarnessEnabled, paymentsEnabled } from '@/lib/env';
 
 // In-memory idempotency registry preventing replay attacks
 const processedTransactions = new Map<string, number>();
@@ -93,6 +93,10 @@ function resolveTierFromProductId(productId?: string): SubscriptionTier {
 }
 
 export async function POST(req: Request) {
+  if (!paymentsEnabled()) {
+    return NextResponse.json({ error: 'Billing is not available yet' }, { status: 503 });
+  }
+
   try {
     const rawBody = await req.text();
     const signature = req.headers.get('webhook-signature') || req.headers.get('x-dodo-signature');

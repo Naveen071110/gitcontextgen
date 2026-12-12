@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
 import DodoPayments from 'dodopayments';
 import { isDodoApiKeyPlaceholder } from '@/lib/payments/dodo';
-import { isTestHarnessEnabled } from '@/lib/env';
+import { isTestHarnessEnabled, paymentsEnabled } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function POST(req: Request) {
+  if (!paymentsEnabled()) {
+    return NextResponse.json({ error: 'Billing is not available yet' }, { status: 503 });
+  }
+
   try {
     let body: any;
     try {

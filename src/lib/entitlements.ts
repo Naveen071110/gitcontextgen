@@ -30,8 +30,8 @@ export interface EntitlementsResult {
   };
 }
 
-// Development & Launch Mode: Bypass repository limits during testing and launch onboarding
-export const DEV_BYPASS_LIMITS = true;
+// Strictly false in production: enforce server-side subscription limits
+export const DEV_BYPASS_LIMITS = false;
 
 /**
  * Resolves comprehensive feature entitlements for a given user
@@ -39,13 +39,13 @@ export const DEV_BYPASS_LIMITS = true;
 export async function getUserEntitlements(userId: string): Promise<EntitlementsResult> {
   const subscription = await getUserSubscriptionDb(userId);
 
-  // If no explicit DB record, default to STARTER during demo/test mode or initial sign-in
-  const tier: SubscriptionTier = subscription?.status === 'active' ? subscription.tier : 'STARTER';
-  const isActive = subscription ? subscription.status === 'active' ? true : DEV_BYPASS_LIMITS : true;
-  const maxRepos = DEV_BYPASS_LIMITS ? Infinity : (TIER_LIMITS[tier] ?? 1);
+  // Default to FREE tier when no active paid subscription exists
+  const tier: SubscriptionTier = subscription?.status === 'active' ? subscription.tier : 'FREE';
+  const isActive = subscription ? subscription.status === 'active' : true;
+  const maxRepos = TIER_LIMITS[tier] ?? 1;
 
   const currentRepoCount = await countUserProjects(userId);
-  const canCreateRepo = DEV_BYPASS_LIMITS || currentRepoCount < maxRepos;
+  const canCreateRepo = currentRepoCount < maxRepos;
 
   const isProOrAgency = tier === 'PRO' || tier === 'AGENCY';
   const isAgency = tier === 'AGENCY';

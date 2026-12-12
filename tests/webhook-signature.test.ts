@@ -1,6 +1,7 @@
 Object.assign(process.env, {
   NODE_ENV: process.env.NODE_ENV || 'test',
   ALLOW_TEST_HEADERS: 'true',
+  PAYMENTS_ENABLED: 'true',
 });
 
 import assert from 'assert';

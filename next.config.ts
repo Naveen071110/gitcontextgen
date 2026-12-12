@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+          {
+            key: "Content-Security-Policy",
+            value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://checkout.dodopayments.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' https://res.cloudinary.com https://raw.githubusercontent.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.github.com https://challenges.cloudflare.com https://kroki.io https://api.dodopayments.com https://test.dodopayments.com https://checkout.dodopayments.com; frame-src https://challenges.cloudflare.com https://checkout.dodopayments.com https://test.dodopayments.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://github.com https://checkout.dodopayments.com https://test.dodopayments.com;",
+          },
         ],
       },
     ];

@@ -57,7 +57,7 @@ export default function ContextDriftSection() {
               + Build Command: pnpm run build --filter=web (Updated via Push Event)
             </p>
             <p className="text-white/70 pt-2">
-              ✓ Added route boundary rule: "Validate JSON body in /src/app/api/webhooks"
+              ✓ Added route boundary rule: &quot;Validate JSON body in /src/app/api/webhooks&quot;
             </p>
           </div>
 

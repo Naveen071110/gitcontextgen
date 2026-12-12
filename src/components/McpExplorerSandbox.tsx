@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Link from 'next/link';
 import { RepositoryAnalysisResult } from '@/lib/types';
 import {
   Server,
@@ -1573,13 +1574,13 @@ export function McpUpgradePlaceholder() {
       </div>
 
       <div className="pt-2 flex justify-center">
-        <a
+        <Link
           href="/pricing"
           className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#238636] to-[#2ea043] text-white font-mono text-xs font-bold transition hover:opacity-90 flex items-center gap-2 shadow-lg"
         >
           <span>Upgrade to Pro Builder</span>
           <ArrowRight className="w-4 h-4" />
-        </a>
+        </Link>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export interface HandoffOptions {
   client?: string;
@@ -163,8 +163,17 @@ export function extractGitCommits(
   sinceNormalized: string
 ): ParsedCommit[] {
   try {
-    const output = execSync(
-      `git log --since="${sinceNormalized}" --pretty=format:"%H|%an|%ad|%s" --date=short --no-merges`,
+    // Pass arguments as an array (execFileSync) to avoid shell interpolation of
+    // the user-controlled --since value. This is a command-injection guard.
+    const output = execFileSync(
+      'git',
+      [
+        'log',
+        `--since=${sinceNormalized}`,
+        '--pretty=format:%H|%an|%ad|%s',
+        '--date=short',
+        '--no-merges',
+      ],
       {
         cwd: repoDir,
         encoding: 'utf-8',

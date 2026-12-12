@@ -10,8 +10,8 @@ export async function sendBroadcastEmail(payload: SendEmailPayload): Promise<{ s
   const fromEmail = payload.from || process.env.RESEND_FROM_EMAIL || 'updates@repopulse.ai';
 
   if (!apiKey) {
-    console.log('[Resend Mock Dispatch] RESEND_API_KEY is not configured in .env.local.');
-    console.log(`[Resend Mock Email] To: ${payload.to.join(', ')} | Subject: ${payload.subject}`);
+    console.log('[Resend Mock Dispatch] RESEND_API_KEY is not configured.');
+    console.log(`[Resend Mock Email] Recipients: ${payload.to.length} | Subject: ${payload.subject}`);
     return {
       success: true,
       data: { id: 'mock_email_id_' + Date.now(), message: 'Mock email logged to server console.' }

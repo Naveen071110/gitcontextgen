@@ -2,11 +2,41 @@ import { NextResponse } from 'next/server';
 import DodoPayments from 'dodopayments';
 
 import { isDodoApiKeyPlaceholder, getAppUrl } from '@/lib/payments/dodo';
+import { createClient } from '@/lib/supabase/server';
+import { getUserSubscriptionDb } from '@/lib/db';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
-    const customerId = body.customerId || 'cus_agency_demo_id';
+    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+
+    let customerId: string;
+
+    if (!isDevOrTest) {
+      // Production: authenticate strictly via Supabase (P1-5 Anti-IDOR Guard)
+      const supabase = await createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        return NextResponse.json({ error: 'Unauthorized: Authentication required to access billing portal.' }, { status: 401 });
+      }
+
+      const subscription = await getUserSubscriptionDb(user.id);
+      const userCustomerId = subscription?.customer_id;
+
+      if (!userCustomerId) {
+        return NextResponse.json({ error: 'No active billing subscription found for this account.' }, { status: 404 });
+      }
+
+      // Strict ownership check: prevent IDOR access to arbitrary customer portal sessions
+      if (body.customerId && body.customerId !== userCustomerId) {
+        return NextResponse.json({ error: 'Forbidden: Access to requested customer ID is denied.' }, { status: 403 });
+      }
+
+      customerId = userCustomerId;
+    } else {
+      // In dev / test: allow body.customerId or fallback to demo customer
+      customerId = body.customerId || 'cus_agency_demo_id';
+    }
 
     const origin = req.headers.get('origin') || req.headers.get('referer');
     let dynamicOrigin: string | undefined;

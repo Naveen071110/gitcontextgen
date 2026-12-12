@@ -67,14 +67,14 @@ export default function Footer() {
 
           {/* Quick Doc & Legal Links */}
           <div className="order-3 flex items-center justify-center gap-5">
-            <Link href="/agents-md-generator" className="hover:text-white transition-colors cursor-pointer">
-              Documentation
+            <Link href="/privacy" className="hover:text-white transition-colors cursor-pointer">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition-colors cursor-pointer">
+              Terms of Service
             </Link>
             <Link href="/#pricing" className="hover:text-white transition-colors cursor-pointer">
-              Pricing & Terms
-            </Link>
-            <Link href="/claude-md-generator" className="hover:text-white transition-colors cursor-pointer">
-              Public Specs
+              Pricing
             </Link>
           </div>
 

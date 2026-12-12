@@ -93,7 +93,7 @@ export default function AgentMemoryFeature() {
 
             {/* Simulated Failed Agent Terminal Output */}
             <div className="p-4 rounded-xl bg-black/80 border border-red-950 font-mono text-[11px] text-red-400 space-y-1">
-              <p className="text-zinc-500">// Terminal Session: No local memory index</p>
+              <p className="text-zinc-500">{'// Terminal Session: No local memory index'}</p>
               <p className="text-red-300">&gt; Claude Code: Searching repository tree...</p>
               <p className="text-red-400">&gt; Scanned 1,420 files. 48,210 tokens added to context.</p>
               <p className="text-red-500 font-bold">&gt; Error: File collision with Cursor Agent on auth.ts</p>
@@ -145,7 +145,7 @@ export default function AgentMemoryFeature() {
 
             {/* Simulated Optimized Agent Terminal Output */}
             <div className="p-4 rounded-xl bg-black/80 border border-cyan-900/50 font-mono text-[11px] space-y-1">
-              <p className="text-zinc-500">// Terminal Session: Connected to GitContextGen MCP</p>
+              <p className="text-zinc-500">{'// Terminal Session: Connected to GitContextGen MCP'}</p>
               <p className="text-cyan-300">&gt; gitcontextgen_recall(&quot;auth_middleware&quot;)</p>
               <p className="text-emerald-400 font-bold">&gt; [✓ 0.8ms] 2 memories loaded. Mutex lock acquired (PID: 4912).</p>
               <p className="text-zinc-400">&gt; Tokens burned: 0. Context window preserved: 99.4%.</p>
@@ -216,7 +216,7 @@ export default function AgentMemoryFeature() {
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// AGENT DISPATCH (stdio JSON-RPC 2.0)</span>
+                        <span>{'// AGENT DISPATCH (stdio JSON-RPC 2.0)'}</span>
                         <span className="text-cyan-400 font-bold">Claude Code / Cursor</span>
                       </div>
                       <pre className="text-cyan-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -238,7 +238,7 @@ export default function AgentMemoryFeature() {
 
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-cyan-900/40 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// SUB-MILLISECOND SQLITE RETURN</span>
+                        <span>{'// SUB-MILLISECOND SQLITE RETURN'}</span>
                         <span className="text-emerald-400 font-bold">&lt; 0.9ms Latency</span>
                       </div>
                       <pre className="text-emerald-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -274,7 +274,7 @@ export default function AgentMemoryFeature() {
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// RECORDING DECISION (Agent Tool Call)</span>
+                        <span>{'// RECORDING DECISION (Agent Tool Call)'}</span>
                         <span className="text-cyan-400 font-bold">gitcontextgen_remember</span>
                       </div>
                       <pre className="text-cyan-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -291,7 +291,7 @@ export default function AgentMemoryFeature() {
 
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// AUTOMATIC SQLITE COMMIT</span>
+                        <span>{'// AUTOMATIC SQLITE COMMIT'}</span>
                         <span className="text-emerald-400 font-bold">WAL Mode Enabled</span>
                       </div>
                       <pre className="text-emerald-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -326,7 +326,7 @@ export default function AgentMemoryFeature() {
                 >
                   <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                     <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                      <span>// LOCAL SQLITE DDL (.gitcontextgen/memory.db)</span>
+                      <span>{'// LOCAL SQLITE DDL (.gitcontextgen/memory.db)'}</span>
                       <span className="text-cyan-400">Zero Cloud Egress</span>
                     </div>
                     <pre className="text-zinc-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -374,7 +374,7 @@ CREATE INDEX IF NOT EXISTS idx_memories_type ON agent_memories(memory_type);`}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// ATOMIC PID FILE LOCK MECHANISM</span>
+                        <span>{'// ATOMIC PID FILE LOCK MECHANISM'}</span>
                         <span className="text-amber-400">Locking Referee</span>
                       </div>
                       <pre className="text-amber-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -390,7 +390,7 @@ CREATE INDEX IF NOT EXISTS idx_memories_type ON agent_memories(memory_type);`}
 
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>// COLLISION GUARD FOR CURSOR / WINDSURF</span>
+                        <span>{'// COLLISION GUARD FOR CURSOR / WINDSURF'}</span>
                         <span className="text-cyan-400">Zero Overwrites</span>
                       </div>
                       <pre className="text-cyan-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">

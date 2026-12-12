@@ -17,10 +17,13 @@ import { analyzeRepositoryAction, saveProjectAction, switchExportFormatAction } 
 import { createClient } from '@/lib/supabase/client';
 import { RepositoryAnalysisResult } from '@/lib/types';
 import Navbar from '@/components/Navbar';
-import RepoWorkspaceView from '@/components/RepoWorkspaceView';
-import MermaidDiagram from '@/components/MermaidDiagram';
-import CodeViewer from '@/components/CodeViewer';
 import LoadingSkeleton from '@/components/LoadingSkeleton';
+import dynamic from 'next/dynamic';
+
+const RepoWorkspaceView = dynamic(() => import('@/components/RepoWorkspaceView'), {
+  loading: () => <LoadingSkeleton />,
+  ssr: false,
+});
 import AgentReadinessScore from '@/components/AgentReadinessScore';
 import BrowserRedirectLoop from '@/components/BrowserRedirectLoop';
 import { calculateReadinessScore, ReadinessScoreResult, ExportFormat } from '@/lib/ai-engine';
@@ -49,6 +52,7 @@ import {
 export default function HeroSection() {
   const sectionRef = useRef<HTMLElement>(null);
   const auditResultsRef = useRef<HTMLDivElement>(null);
+  const timeoutRef = useRef<number | null>(null);
 
   // PLG Sandbox state
   const [repoUrl, setRepoUrl] = useState('');
@@ -73,6 +77,13 @@ export default function HeroSection() {
   useEffect(() => {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
+
+    return () => {
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -86,6 +97,10 @@ export default function HeroSection() {
   }, []);
 
   const handleCancelAnalysis = () => {
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
     if (activeAbortController) {
       activeAbortController.abort();
       setActiveAbortController(null);
@@ -108,12 +123,17 @@ export default function HeroSection() {
     if (activeAbortController) {
       activeAbortController.abort();
     }
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
 
     const controller = new AbortController();
     setActiveAbortController(controller);
     const timeout = window.setTimeout(() => {
       controller.abort();
     }, 45_000);
+    timeoutRef.current = timeout;
 
     setIsLoading(true);
     setStatus('running');
@@ -128,16 +148,18 @@ export default function HeroSection() {
 
     const storageKey = `gitcontextgen_cache_${urlToFetch.toLowerCase()}`;
 
-    // 0. Instant Client-Side Cache Check
+    // 0. Instant Client-Side Session Cache Check (1-hour TTL, cleared on tab close)
     try {
-      const cachedJson = localStorage.getItem(storageKey);
+      try { localStorage.removeItem(storageKey); } catch {}
+      const cachedJson = sessionStorage.getItem(storageKey);
       if (cachedJson) {
         const parsedCache = JSON.parse(cachedJson);
-        if (parsedCache && parsedCache.data) {
+        const ageMs = Date.now() - (parsedCache?.timestamp || 0);
+        const SESSION_CACHE_TTL_MS = 60 * 60 * 1000;
+        if (parsedCache && parsedCache.data && ageMs >= 0 && ageMs < SESSION_CACHE_TTL_MS) {
           setLoadingStep('1/3 Loading from Instant Cache...');
           setResult(parsedCache.data);
           setIsCachedResult(true);
-          const ageMs = Date.now() - (parsedCache.timestamp || Date.now());
           const ageMins = Math.floor(ageMs / 60000);
           const ageHours = Math.floor(ageMins / 60);
           if (ageMins < 1) {
@@ -167,6 +189,8 @@ export default function HeroSection() {
             auditResultsRef.current?.scrollIntoView({ behavior: 'smooth' });
           }, 100);
           return;
+        } else {
+          sessionStorage.removeItem(storageKey);
         }
       }
     } catch (cacheErr) {
@@ -216,7 +240,7 @@ export default function HeroSection() {
         setStatus('complete');
 
         try {
-          localStorage.setItem(storageKey, JSON.stringify({ data: repoResult, timestamp: Date.now() }));
+          sessionStorage.setItem(storageKey, JSON.stringify({ data: repoResult, timestamp: Date.now() }));
         } catch (e) {}
 
         setTimeout(() => {
@@ -242,7 +266,10 @@ export default function HeroSection() {
 
       setError(errMessage);
     } finally {
-      window.clearTimeout(timeout);
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
       setIsLoading(false);
       setActiveAbortController(null);
       setLoadingStep('');
@@ -368,6 +395,7 @@ export default function HeroSection() {
               <div className="flex items-center gap-2.5 sm:gap-3 pl-2 sm:pl-3 w-full sm:w-auto flex-1 min-w-0">
                 <GithubIcon className="w-5 h-5 text-white/60 shrink-0" />
                 <input
+                  id="hero-repo-input"
                   type="text"
                   value={repoUrl}
                   onChange={(e) => setRepoUrl(e.target.value)}
@@ -643,6 +671,7 @@ export default function HeroSection() {
               onClick={() => {
                 const storageKey = `gitcontextgen_cache_${result.repoUrl.trim().toLowerCase()}`;
                 try {
+                  sessionStorage.removeItem(storageKey);
                   localStorage.removeItem(storageKey);
                 } catch (e) {}
                 setIsCachedResult(false);
@@ -654,6 +683,16 @@ export default function HeroSection() {
               <span>Force re-sync from GitHub</span>
             </button>
           </div>
+        )}
+
+        {result && readinessScore && (
+          <AgentReadinessScore
+            score={readinessScore}
+            repoName={result.repo}
+            radarChartUrl={result.radarChartUrl}
+            licenseSpdx={result.licenseSpdx}
+            vulnerabilityCount={result.vulnerabilityCount}
+          />
         )}
 
         {result && (
@@ -688,6 +727,7 @@ export default function HeroSection() {
             onReSync={() => {
               const storageKey = `gitcontextgen_cache_${result.repoUrl.trim().toLowerCase()}`;
               try {
+                sessionStorage.removeItem(storageKey);
                 localStorage.removeItem(storageKey);
               } catch (e) {}
               setPreviousResult(result);

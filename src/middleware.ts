@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https:\/\/(?:[a-zA-Z0-9-]+\.)*gitcontextgen\.com$/,
-  /^https:\/\/(?:[a-zA-Z0-9-]+\.)*workers\.dev$/,
+  /^https:\/\/repopulse-ai\.singhnaveen360\.workers\.dev$/,
   /^https?:\/\/localhost(?::\d+)?$/,
   /^https?:\/\/127\.0\.0\.1(?::\d+)?$/,
 ];
@@ -36,8 +36,9 @@ function hasAuthSession(request: NextRequest): boolean {
     return true;
   }
 
-  // Check test or mock headers for automated suites
-  if (request.headers.get('x-test-user-id') || request.headers.get('x-mock-user-id')) {
+  // Check test or mock headers strictly for automated test suites in dev/test environments
+  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+  if (isDevOrTest && (request.headers.get('x-test-user-id') || request.headers.get('x-mock-user-id'))) {
     return true;
   }
 
@@ -88,17 +89,21 @@ export function proxy(request: NextRequest) {
   // 3. CORS Preflight & Handling for API Routes
   if (pathname.startsWith('/api')) {
     const allowed = isOriginAllowed(origin);
-    const corsOrigin = allowed && origin ? origin : (process.env.NEXT_PUBLIC_APP_URL || '*');
+    const defaultOrigin = process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com';
+    const corsOrigin = allowed && origin ? origin : defaultOrigin;
+
+    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+    const allowedHeaders = isDevOrTest
+      ? 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept, x-test-user-id, x-mock-user-id'
+      : 'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept';
 
     // Handle preflight OPTIONS request
     if (request.method === 'OPTIONS') {
       const preflightHeaders = new Headers();
       preflightHeaders.set('Access-Control-Allow-Origin', corsOrigin);
+      preflightHeaders.set('Vary', 'Origin');
       preflightHeaders.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-      preflightHeaders.set(
-        'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept, x-test-user-id, x-mock-user-id'
-      );
+      preflightHeaders.set('Access-Control-Allow-Headers', allowedHeaders);
       preflightHeaders.set('Access-Control-Max-Age', '86400');
 
       return new NextResponse(null, {
@@ -117,11 +122,9 @@ export function proxy(request: NextRequest) {
 
     const response = NextResponse.next();
     response.headers.set('Access-Control-Allow-Origin', corsOrigin);
+    response.headers.set('Vary', 'Origin');
     response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    response.headers.set(
-      'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, x-dodo-signature, x-forwarded-host, Accept, x-test-user-id, x-mock-user-id'
-    );
+    response.headers.set('Access-Control-Allow-Headers', allowedHeaders);
     return response;
   }
 

@@ -40,7 +40,7 @@ export default function ProblemAgitationSection() {
               <ul className="space-y-5 text-xs sm:text-sm text-white/70 font-mono leading-relaxed">
                 <li className="flex items-start gap-3">
                   <XCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-                  <span>AI doesn't know your file structure and creates duplicate or broken files.</span>
+                  <span>AI doesn&apos;t know your file structure and creates duplicate or broken files.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <XCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
@@ -57,8 +57,8 @@ export default function ProblemAgitationSection() {
               </ul>
 
               <div className="p-5 rounded-xl bg-black/60 font-mono text-xs text-red-300/80 space-y-1.5">
-                <p className="text-red-400 font-bold">// AI Prompt Result Without Context:</p>
-                <p className="text-white/50">"Error: Cannot find module '@/lib/db' or file conventions."</p>
+                <p className="text-red-400 font-bold">{'// AI Prompt Result Without Context:'}</p>
+                <p className="text-white/50">&quot;Error: Cannot find module &apos;@/lib/db&apos; or file conventions.&quot;</p>
               </div>
             </div>
 
@@ -94,7 +94,7 @@ export default function ProblemAgitationSection() {
               </ul>
 
               <div className="p-5 rounded-xl bg-black/60 font-mono text-xs text-emerald-300/90 space-y-1.5">
-                <p className="text-emerald-400 font-bold">// GitContextGen Generated Context:</p>
+                <p className="text-emerald-400 font-bold">{'// GitContextGen Generated Context:'}</p>
                 <p className="text-white/70">✓ Full Tree Indexed • Rules Active • 0 Hallucinations</p>
               </div>
             </div>

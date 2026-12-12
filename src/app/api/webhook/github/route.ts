@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { generateReleaseNotes } from '@/lib/ai-engine';
-import { MockStore } from '@/lib/mockStore';
+import { getProjectById, addReleaseDb, getSubscribers } from '@/lib/db';
 import { sendBroadcastEmail } from '@/lib/resend';
 
 export const dynamic = 'force-dynamic';
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const project = MockStore.getProjectById(projectId);
+    const project = await getProjectById(projectId);
     if (!project) {
       return NextResponse.json(
         { error: 'Referenced project workspace not found.' },
@@ -143,10 +143,10 @@ export async function POST(request: Request) {
     const tag = `v1.${Date.now().toString().slice(-4)}`;
     const summary = formattedCommits[0]?.message || 'Automated GitHub push updates';
 
-    const release = MockStore.addRelease(projectId, tag, summary, generatedNotes);
+    const release = await addReleaseDb(projectId, tag, summary, generatedNotes);
 
     // 4. Broadcast via Email to all Subscribers individually for privacy & reliability
-    const subscribers = MockStore.getSubscribers(projectId);
+    const subscribers = await getSubscribers(projectId);
     const subscriberEmails = subscribers.map((s) => s.email).filter(Boolean);
 
     if (subscriberEmails.length > 0) {

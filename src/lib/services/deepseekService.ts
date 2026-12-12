@@ -39,6 +39,7 @@ Core Operating Invariants:
 // In-Memory Multi-Tier Fallback Storage (when Upstash Redis is not active or for local dev/testing)
 interface LocalStoreState {
   guestCounts: Map<string, number>;
+  githubFetchCounts: Map<string, { count: number; timestamp: number }>;
   userMinuteCounts: Map<string, { count: number; timestamp: number }>;
   userMonthlyCounts: Map<string, number>;
   dailySpendingUsd: Map<string, number>;
@@ -49,6 +50,7 @@ interface LocalStoreState {
 
 const localState: LocalStoreState = {
   guestCounts: new Map(),
+  githubFetchCounts: new Map(),
   userMinuteCounts: new Map(),
   userMonthlyCounts: new Map(),
   dailySpendingUsd: new Map(),
@@ -353,6 +355,61 @@ export async function incrementUsageCounter(
     const curMonth = localState.userMonthlyCounts.get(`${userId}:${monthKey}`) || 0;
     localState.userMonthlyCounts.set(`${userId}:${monthKey}`, curMonth + 1);
   }
+}
+
+const GUEST_GITHUB_HOURLY_FETCH_LIMIT = 15;
+
+/**
+ * Pre-fetch Anti-DoS Rate Limiter protecting server GITHUB_TOKEN (5,000 req/hr limit)
+ * against unauthenticated exhaustion floods on cache misses.
+ */
+export async function checkAndRecordGitHubFetchLimit(
+  userIp: string,
+  userId?: string,
+  hasUserToken?: boolean
+): Promise<{ allowed: boolean; reason?: string }> {
+  if (hasUserToken || userId) {
+    return { allowed: true };
+  }
+
+  const hourWindow = Math.floor(Date.now() / 3_600_000);
+  const fetchKey = `github:fetchlimit:ip:${userIp}:${hourWindow}`;
+  const redis = getRedis();
+
+  if (redis) {
+    try {
+      const current = await redis.incr(fetchKey);
+      if (current === 1) {
+        await redis.expire(fetchKey, 3600);
+      }
+      if (current > GUEST_GITHUB_HOURLY_FETCH_LIMIT) {
+        return {
+          allowed: false,
+          reason: `Hourly guest analysis limit reached (${GUEST_GITHUB_HOURLY_FETCH_LIMIT}/hr). Sign in with GitHub to use your own API quota.`,
+        };
+      }
+      return { allowed: true };
+    } catch {
+      // Fallback to in-memory limiter
+    }
+  }
+
+  const now = Date.now();
+  const entry = localState.githubFetchCounts.get(fetchKey);
+  if (!entry || now - entry.timestamp >= 3_600_000) {
+    localState.githubFetchCounts.set(fetchKey, { count: 1, timestamp: now });
+    return { allowed: true };
+  }
+
+  if (entry.count >= GUEST_GITHUB_HOURLY_FETCH_LIMIT) {
+    return {
+      allowed: false,
+      reason: `Hourly guest analysis limit reached (${GUEST_GITHUB_HOURLY_FETCH_LIMIT}/hr). Sign in with GitHub to use your own API quota.`,
+    };
+  }
+
+  entry.count++;
+  return { allowed: true };
 }
 
 /**

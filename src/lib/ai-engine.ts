@@ -93,9 +93,9 @@ export function calculateReadinessScore(
     safetyEvidence = '.gitignore; .env.example; OSV.dev';
   }
 
-  let multiAgentScore = 95;
-  let multiAgentDetail = '6 Export Formats Supported (AGENTS.md, CLAUDE.md, Copilot, Cursor, Replit, Windsurf).';
-  let multiAgentEvidence = 'GitContextGen Multi-Format Knowledge Engine';
+  const multiAgentScore = 95;
+  const multiAgentDetail = '6 Export Formats Supported (AGENTS.md, CLAUDE.md, Copilot, Cursor, Replit, Windsurf).';
+  const multiAgentEvidence = 'GitContextGen Multi-Format Knowledge Engine';
 
   const overallScore = Math.round(
     (setupScore + testScore + archScore + safetyScore + multiAgentScore) / 5
@@ -430,7 +430,7 @@ Format output into markdown sections:
 /**
  * Heuristic Fallback Architecture Parser
  */
-function generateHeuristicMermaidGraph(repoName: string, fileTreeSummary: string): string {
+export function generateHeuristicMermaidGraph(repoName: string, fileTreeSummary: string): string {
   const lines = fileTreeSummary.split('\n');
   const frontendFiles: string[] = [];
   const apiFiles: string[] = [];

@@ -1,7 +1,7 @@
 'use server';
 
 import { parseGitHubUrl, fetchGitHubRepoDetails } from './github';
-import { generateClaudeContext, generateMermaidArchitecture, generateReleaseNotes, calculateReadinessScore, generateContextExport, ExportFormat } from './ai-engine';
+import { generateClaudeContext, generateMermaidArchitecture, generateReleaseNotes, calculateReadinessScore, generateContextExport, ExportFormat, generateHeuristicMermaidGraph } from './ai-engine';
 import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs } from './types';
 import { analyzeCodebase } from './analyzer/engine';
 import {
@@ -26,7 +26,7 @@ import { generateReadinessRadarChartUrl } from './integrations/quickchart';
 import { getLicenseGuardrail } from './integrations/licenses';
 import { createClient } from './supabase/server';
 import { validateRepoCreationLimit, getUserEntitlements } from './entitlements';
-import { buildCondensedAstContext, generateDeepSeekContext } from './services/deepseekService';
+import { buildCondensedAstContext, generateDeepSeekContext, checkAndRecordGitHubFetchLimit, verifyTurnstileToken } from './services/deepseekService';
 
 // Global in-memory cache for analyzed repositories (24-hour TTL with max size limit)
 const analysisCache = new Map<string, { data: RepositoryAnalysisResult; timestamp: number }>();
@@ -75,16 +75,27 @@ export async function analyzeRepositoryAction(
       return { success: true, data: l2Cached, cached: true };
     }
 
+    // Pre-Fetch Anti-DoS Rate Limiter & Turnstile Guard (protects server GITHUB_TOKEN on cache misses)
+    const clientIp = options?.userIp || '127.0.0.1';
+    if (process.env.NODE_ENV === 'production' && process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY && !userToken && !options?.userId) {
+      const turnstileCheck = await verifyTurnstileToken(options?.turnstileToken, clientIp);
+      if (!turnstileCheck.valid) {
+        return { success: false, error: turnstileCheck.reason || 'Bot verification failed. Please retry.' };
+      }
+    }
+
+    const fetchRateCheck = await checkAndRecordGitHubFetchLimit(clientIp, options?.userId, Boolean(userToken));
+    if (!fetchRateCheck.allowed) {
+      return {
+        success: false,
+        error: fetchRateCheck.reason || 'Rate limit exceeded. Please sign in with GitHub to continue.',
+      };
+    }
+
     const repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo, userToken);
 
-    const [contextMarkdown, mermaidArchitecture, vulnSummary, frameworkInsights] = await Promise.all([
+    const [contextMarkdown, vulnSummary, frameworkInsights] = await Promise.all([
       generateClaudeContext(
-        `${repoInfo.owner}/${repoInfo.repo}`,
-        repoInfo.fileTreeSummary,
-        repoInfo.readmeContent,
-        repoInfo.manifestContent
-      ),
-      generateMermaidArchitecture(
         `${repoInfo.owner}/${repoInfo.repo}`,
         repoInfo.fileTreeSummary,
         repoInfo.readmeContent,
@@ -93,8 +104,6 @@ export async function analyzeRepositoryAction(
       auditPackageVulnerabilities(repoInfo.parsedDependencies, repoInfo.ecosystem),
       auditEcosystemFrameworks(repoInfo.parsedDependencies, repoInfo.ecosystem),
     ]);
-
-    const krokiUrls = generateKrokiDiagramUrls(mermaidArchitecture, repoInfo.repo);
 
     const readinessResult = calculateReadinessScore(
       repoInfo.fileTreeSummary,
@@ -127,6 +136,10 @@ export async function analyzeRepositoryAction(
       parsedDependencies: repoInfo.parsedDependencies,
       recentCommits: repoInfo.recentCommits,
     });
+
+    // P1-1: Rely on deterministic AST Mermaid generator, saving unmetered LLM spend & latency
+    const finalMermaidArchitecture = monetizableOutputs.architecture.mermaidGraph || generateHeuristicMermaidGraph(`${repoInfo.owner}/${repoInfo.repo}`, repoInfo.fileTreeSummary);
+    const krokiUrls = generateKrokiDiagramUrls(finalMermaidArchitecture, repoInfo.repo);
 
     const condensedAst = buildCondensedAstContext({
       repoName: repoInfo.repo,
@@ -182,7 +195,7 @@ ${finalClaudeMd.replace(/^#\s+CLAUDE\.md[^\n]*\n/, '')}`;
       fileTreeSummary: repoInfo.fileTreeSummary,
       readmeContent: repoInfo.readmeContent,
       contextMarkdown: finalClaudeMd,
-      mermaidArchitecture: monetizableOutputs.architecture.mermaidGraph || mermaidArchitecture,
+      mermaidArchitecture: finalMermaidArchitecture,
       analyzedAt: new Date().toISOString(),
       licenseSpdx: repoInfo.licenseSpdx || undefined,
       radarChartUrl,
@@ -513,6 +526,11 @@ export async function deleteProjectAction(projectId: string): Promise<{ success:
       return { success: false, error: 'Unauthorized: Please sign in to delete workspaces.' };
     }
 
+    const existingProject = await getProjectById(projectId);
+    if (!existingProject || existingProject.user_id !== user.id) {
+      return { success: false, error: 'Forbidden: You do not have permission to delete this workspace.' };
+    }
+
     const deleted = await deleteProjectDb(projectId);
     if (!deleted) {
       return { success: false, error: 'Failed to delete workspace or access denied.' };
@@ -545,6 +563,11 @@ export async function publishReleaseAction(payload: {
       return { success: false, error: 'Project workspace not found.' };
     }
 
+    // Cross-user ownership security boundary: prevent IDOR release publishing & email spam
+    if (project.user_id !== user.id) {
+      return { success: false, error: 'Forbidden: You do not have permission to publish releases for this project.' };
+    }
+
     const generatedNotes = await generateReleaseNotes(
       project.repo_url,
       payload.versionTag,
@@ -564,18 +587,21 @@ export async function publishReleaseAction(payload: {
       const parsed = parseGitHubUrl(project.repo_url);
       const repoName = parsed ? `${parsed.owner}/${parsed.repo}` : 'Repository';
 
+      const escapeHtmlText = (s: string) =>
+        s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
       for (const sub of subscribers) {
         sendBroadcastEmail({
           to: [sub.email],
           subject: `🚀 [${repoName}] Release ${payload.versionTag} Published`,
           html: `<div style="font-family: sans-serif; background: #0a0a0a; color: #fff; padding: 24px; border-radius: 12px;">
-            <h2 style="color: #06b6d4;">${repoName} ${payload.versionTag}</h2>
+            <h2 style="color: #06b6d4;">${escapeHtmlText(repoName)} ${escapeHtmlText(payload.versionTag)}</h2>
             <div style="background: #171717; padding: 16px; border-radius: 8px; font-family: monospace; white-space: pre-wrap;">
-              ${generatedNotes}
+              ${escapeHtmlText(generatedNotes)}
             </div>
-            <p style="margin-top: 16px;"><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com'}/p/${project.slug}" style="color: #6366f1;">View Showcase Changelog →</a></p>
+            <p style="margin-top: 16px;"><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://gitcontextgen.com'}/p/${encodeURIComponent(project.slug)}" style="color: #6366f1;">View Showcase Changelog →</a></p>
           </div>`,
-        }).catch((e: unknown) => console.error(`Failed to send email to ${sub.email}:`, e));
+        }).catch((e: unknown) => console.error(`Failed to send email to subscriber [ID: ${sub.id}]:`, e));
       }
     }
 

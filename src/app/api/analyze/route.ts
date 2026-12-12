@@ -4,19 +4,59 @@ export const revalidate = 0;
 import { NextResponse } from 'next/server';
 import { analyzeRepositoryAction } from '@/lib/actions';
 import { withTimeout } from '@/lib/github';
+import { createClient } from '@/lib/supabase/server';
+import { getUserSubscriptionDb } from '@/lib/db';
 
 function generateRequestId(): string {
   return 'req_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
 }
 
-function extractClientMetadata(req: Request, body?: any) {
+async function extractClientMetadata(req: Request, body?: any) {
   const forwarded = req.headers.get('x-forwarded-for');
   const userIp = forwarded
     ? forwarded.split(',')[0].trim()
     : req.headers.get('x-real-ip') || req.headers.get('cf-connecting-ip') || '127.0.0.1';
   const turnstileToken = req.headers.get('cf-turnstile-token') || body?.turnstileToken || undefined;
-  const userId = body?.userId || undefined;
-  const userTier = body?.userTier || undefined;
+
+  let userId: string | undefined;
+  let userTier: 'FREE' | 'STARTER' | 'PRO' | 'AGENCY' | undefined;
+
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (isProd) {
+    // In production, strictly ignore client-supplied userId / userTier (P1-2 Anti-Spoofing Guard)
+    try {
+      const supabase = await createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        userId = user.id;
+        const sub = await getUserSubscriptionDb(user.id);
+        userTier = (sub?.tier as 'FREE' | 'STARTER' | 'PRO' | 'AGENCY') || 'FREE';
+      } else {
+        userTier = 'FREE';
+      }
+    } catch {
+      userTier = 'FREE';
+    }
+  } else {
+    // In dev / test, allow fallback to client body values for integration test harnesses
+    userId = body?.userId || undefined;
+    userTier = body?.userTier || undefined;
+    if (!userId) {
+      try {
+        const supabase = await createClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          userId = user.id;
+          const sub = await getUserSubscriptionDb(user.id);
+          userTier = (sub?.tier as 'FREE' | 'STARTER' | 'PRO' | 'AGENCY') || 'FREE';
+        }
+      } catch {
+        // Non-fatal fallback in test/dev
+      }
+    }
+  }
+
   return { userIp, turnstileToken, userId, userTier };
 }
 
@@ -27,7 +67,7 @@ export async function GET(req: Request) {
     const repoUrl = searchParams.get('url') || searchParams.get('repoUrl');
     const owner = searchParams.get('owner');
     const repo = searchParams.get('repo');
-    const clientMeta = extractClientMetadata(req);
+    const clientMeta = await extractClientMetadata(req);
 
     let targetUrl = repoUrl;
     if (!targetUrl && owner && repo) {
@@ -95,7 +135,7 @@ export async function POST(req: Request) {
     }
 
     const token = body.token || body.userToken;
-    const clientMeta = extractClientMetadata(req, body);
+    const clientMeta = await extractClientMetadata(req, body);
     const result = await withTimeout(
       analyzeRepositoryAction(targetUrl, token, clientMeta),
       35_000,

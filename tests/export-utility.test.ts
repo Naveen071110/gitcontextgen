@@ -388,8 +388,12 @@ export async function runExportUtilitySuite() {
 
 // Allow direct execution
 if (require.main === module) {
-  runExportUtilitySuite().catch(err => {
-    console.error('❌ Phase 8 Export Utility Test Suite Failed:', err);
-    process.exit(1);
-  });
+  runExportUtilitySuite()
+    .then(() => {
+      process.exit(0);
+    })
+    .catch(err => {
+      console.error('❌ Phase 8 Export Utility Test Suite Failed:', err);
+      process.exit(1);
+    });
 }

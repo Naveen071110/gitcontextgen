@@ -10,7 +10,8 @@ export default function PricingSection() {
   // Default toggle state is Annual (true) on load to maximize cash flow
   const [isAnnual, setIsAnnual] = useState<boolean>(true);
   const [loadingProductId, setLoadingProductId] = useState<string | null>(null);
-  const [bundleDfy, setBundleDfy] = useState<boolean>(false);
+  const [bundleDfyPro, setBundleDfyPro] = useState<boolean>(false);
+  const [bundleDfyAgency, setBundleDfyAgency] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -291,8 +292,8 @@ export default function PricingSection() {
                 <label className="flex items-center gap-2.5 mt-5 pt-3.5 border-t border-zinc-800/80 cursor-pointer text-xs font-mono select-none">
                   <input
                     type="checkbox"
-                    checked={bundleDfy}
-                    onChange={(e) => setBundleDfy(e.target.checked)}
+                    checked={bundleDfyPro}
+                    onChange={(e) => setBundleDfyPro(e.target.checked)}
                     className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-amber-400 focus:ring-amber-400 cursor-pointer"
                   />
                   <span className="text-zinc-300">
@@ -303,7 +304,7 @@ export default function PricingSection() {
 
               <button
                 type="button"
-                onClick={() => handleCheckout(isAnnual ? DODO_PRODUCTS.PRO.annual : DODO_PRODUCTS.PRO.monthly, bundleDfy)}
+                onClick={() => handleCheckout(isAnnual ? DODO_PRODUCTS.PRO.annual : DODO_PRODUCTS.PRO.monthly, bundleDfyPro)}
                 disabled={loadingProductId !== null}
                 className="w-full min-h-[44px] py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 active:scale-[0.99] text-zinc-950 text-center font-mono text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -313,7 +314,7 @@ export default function PricingSection() {
                   </>
                 ) : (
                   <>
-                    {bundleDfy ? 'Go Pro + DFY Onboarding' : 'Go Pro Builder'} <ArrowRight className="w-4 h-4" />
+                    {bundleDfyPro ? 'Go Pro + DFY Onboarding' : 'Go Pro Builder'} <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
@@ -379,8 +380,8 @@ export default function PricingSection() {
                 <label className="flex items-center gap-2.5 mt-5 pt-3.5 border-t border-zinc-800/80 cursor-pointer text-xs font-mono select-none">
                   <input
                     type="checkbox"
-                    checked={bundleDfy}
-                    onChange={(e) => setBundleDfy(e.target.checked)}
+                    checked={bundleDfyAgency}
+                    onChange={(e) => setBundleDfyAgency(e.target.checked)}
                     className="w-4 h-4 rounded border-zinc-700 bg-zinc-800 text-emerald-400 focus:ring-emerald-400 cursor-pointer"
                   />
                   <span className="text-zinc-300">
@@ -391,7 +392,7 @@ export default function PricingSection() {
 
               <button
                 type="button"
-                onClick={() => handleCheckout(isAnnual ? DODO_PRODUCTS.AGENCY.annual : DODO_PRODUCTS.AGENCY.monthly, bundleDfy)}
+                onClick={() => handleCheckout(isAnnual ? DODO_PRODUCTS.AGENCY.annual : DODO_PRODUCTS.AGENCY.monthly, bundleDfyAgency)}
                 disabled={loadingProductId !== null}
                 className="w-full min-h-[44px] py-3.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-800 active:scale-[0.99] border border-zinc-700 text-center font-mono text-xs sm:text-sm text-white font-bold transition-all flex items-center justify-center gap-2 cursor-pointer touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -401,7 +402,7 @@ export default function PricingSection() {
                   </>
                 ) : (
                   <>
-                    {bundleDfy ? 'Deploy Agency + DFY Onboarding' : 'Deploy Agency Workspace'} <ArrowRight className="w-4 h-4" />
+                    {bundleDfyAgency ? 'Deploy Agency + DFY Onboarding' : 'Deploy Agency Workspace'} <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
@@ -463,7 +464,7 @@ export default function PricingSection() {
                 100% Zero-Risk Merchant of Record Guarantee
               </h4>
               <p className="text-xs text-zinc-400 font-mono mt-1 leading-relaxed">
-                Processed securely via Dodo Payments. If your AI coding assistant (Cursor, Claude, or Copilot) doesn't produce measurably cleaner code on your first project audit, cancel anytime with a single click.
+                Processed securely via Dodo Payments. If your AI coding assistant (Cursor, Claude, or Copilot) doesn&apos;t produce measurably cleaner code on your first project audit, cancel anytime with a single click.
               </p>
             </div>
           </div>

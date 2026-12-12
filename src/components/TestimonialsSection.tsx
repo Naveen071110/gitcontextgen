@@ -63,7 +63,7 @@ export default function TestimonialsSection() {
                 </div>
 
                 <p className="text-xs sm:text-sm text-white/80 font-sans leading-relaxed italic">
-                  "{t.quote}"
+                  &quot;{t.quote}&quot;
                 </p>
               </div>
 

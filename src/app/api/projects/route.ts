@@ -9,10 +9,13 @@ import { parseGitHubUrl, fetchGitHubRepoDetails } from '@/lib/github';
 import { analyzeCodebase } from '@/lib/analyzer/engine';
 
 async function resolveUser(req: Request) {
-  // Test/Mock bypass header for automated integration test runners
-  const testUserId = req.headers.get('x-test-user-id') || req.headers.get('x-mock-user-id');
-  if (testUserId) {
-    return { id: testUserId, email: `${testUserId}@example.com` };
+  // Test/Mock bypass header strictly for automated integration test runners in dev/test
+  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+  if (isDevOrTest) {
+    const testUserId = req.headers.get('x-test-user-id') || req.headers.get('x-mock-user-id');
+    if (testUserId) {
+      return { id: testUserId, email: `${testUserId}@example.com` };
+    }
   }
 
   try {

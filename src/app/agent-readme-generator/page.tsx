@@ -123,7 +123,7 @@ export default function AgentReadmeGeneratorPage() {
           <div className="p-6 rounded-xl bg-white/[0.02] border border-white/5 space-y-2 font-mono text-xs">
             <ShieldAlert className="w-4 h-4 text-rose-400" />
             <h3 className="font-bold text-white text-sm">Anti-Hallucination Guardrails</h3>
-            <p className="text-white/60">Explicit "NEVER do X" and "ALWAYS do Y" rules prevent agents from rewriting working architectural patterns.</p>
+            <p className="text-white/60">Explicit &quot;NEVER do X&quot; and &quot;ALWAYS do Y&quot; rules prevent agents from rewriting working architectural patterns.</p>
           </div>
           <div className="p-6 rounded-xl bg-white/[0.02] border border-white/5 space-y-2 font-mono text-xs">
             <Sparkles className="w-4 h-4 text-amber-400" />

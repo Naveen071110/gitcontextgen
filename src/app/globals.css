@@ -147,6 +147,15 @@ pre, code, .selectable-code {
   background: hsl(0 0% 35%);
 }
 
+/* Hide scrollbar while preserving scroll (used by horizontal tab strips) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Selection */
 ::selection {
   background: rgba(255, 255, 255, 0.2);

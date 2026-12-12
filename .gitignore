@@ -42,3 +42,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# gitcontextgen local agent memory (user-private, never commit)
+.gitcontextgen/

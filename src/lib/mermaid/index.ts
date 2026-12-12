@@ -43,7 +43,7 @@ export async function initializeStrictMermaid(): Promise<any> {
       startOnLoad: false,
       suppressErrorRendering: true, // Prevents Mermaid from injecting error DOM nodes into document.body
       theme: STRICT_MERMAID_CONFIG.theme,
-      securityLevel: 'loose', // Safe in strict container, prevents syntax parse rejections on custom labels
+      securityLevel: 'strict', // Strictly blocks inline scripts, javascript: URLs, and raw HTML
       fontFamily: STRICT_MERMAID_CONFIG.fontFamily,
       themeVariables: STRICT_THEME_VARIABLES,
     });

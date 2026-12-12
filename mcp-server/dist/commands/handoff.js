@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 /**
  * Normalizes user-provided timeframes (e.g. 7d, 30d, 2w, 2026-08-01) into git log friendly strings
  */
@@ -98,7 +98,15 @@ export function translateCommitToBusinessValue(subject) {
  */
 export function extractGitCommits(repoDir, sinceNormalized) {
     try {
-        const output = execSync(`git log --since="${sinceNormalized}" --pretty=format:"%H|%an|%ad|%s" --date=short --no-merges`, {
+        // Pass arguments as an array (execFileSync) to avoid shell interpolation of
+        // the user-controlled --since value. This is a command-injection guard.
+        const output = execFileSync('git', [
+            'log',
+            `--since=${sinceNormalized}`,
+            '--pretty=format:%H|%an|%ad|%s',
+            '--date=short',
+            '--no-merges',
+        ], {
             cwd: repoDir,
             encoding: 'utf-8',
             stdio: ['ignore', 'pipe', 'ignore'],

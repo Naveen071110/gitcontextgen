@@ -22,6 +22,7 @@ import SecurityTrustSection from '@/components/SecurityTrustSection';
 import PricingSection from '@/components/PricingSection';
 import FaqSection from '@/components/FaqSection';
 import Footer from '@/components/Footer';
+import StickyCTA from '@/components/StickyCTA';
 
 export default function LandingPage() {
   return (
@@ -143,6 +144,9 @@ export default function LandingPage() {
 
       {/* 22. Minimalist Obsidian Footer */}
       <Footer />
+
+      {/* 23. Sticky Action Bar */}
+      <StickyCTA />
     </main>
   );
 }

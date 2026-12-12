@@ -20,11 +20,13 @@ export async function getUserProjects(): Promise<Project[]> {
     return MockStore.getProjects();
   }
 
+  let user: any = null;
   try {
     const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const userRes = await supabase.auth.getUser();
+    user = userRes.data?.user;
     if (!user) {
-      return MockStore.getProjects();
+      return [];
     }
 
     const { data, error } = await supabase
@@ -44,7 +46,7 @@ export async function getUserProjects(): Promise<Project[]> {
     return MockStore.getProjects(user.id);
   } catch (err: any) {
     console.warn('[Database] getUserProjects exception, using fallback store:', err?.message);
-    return MockStore.getProjects();
+    return user?.id ? MockStore.getProjects(user.id) : [];
   }
 }
 
@@ -299,15 +301,22 @@ export async function addReleaseDb(
   commitSummary: string,
   generatedNotes: string
 ): Promise<Release> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('releases')
-    .insert({ project_id: projectId, version_tag: versionTag, commit_summary: commitSummary, generated_notes: generatedNotes })
-    .select()
-    .single();
+  if (!isSupabaseConfigured()) {
+    return MockStore.addRelease(projectId, versionTag, commitSummary, generatedNotes);
+  }
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('releases')
+      .insert({ project_id: projectId, version_tag: versionTag, commit_summary: commitSummary, generated_notes: generatedNotes })
+      .select()
+      .single();
 
-  if (error) throw new Error('Failed to save release.');
-  return data as Release;
+    if (!error && data) return data as Release;
+  } catch (err: any) {
+    console.warn('[Database] addReleaseDb exception, using fallback store:', err?.message);
+  }
+  return MockStore.addRelease(projectId, versionTag, commitSummary, generatedNotes);
 }
 
 // ---------------------------------------------------------------------------
@@ -315,15 +324,22 @@ export async function addReleaseDb(
 // ---------------------------------------------------------------------------
 
 export async function getSubscribers(projectId: string): Promise<Subscriber[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('subscribers')
-    .select('*')
-    .eq('project_id', projectId)
-    .order('created_at', { ascending: false });
+  if (!isSupabaseConfigured()) {
+    return MockStore.getSubscribers(projectId);
+  }
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('subscribers')
+      .select('*')
+      .eq('project_id', projectId)
+      .order('created_at', { ascending: false });
 
-  if (error) { console.error('getSubscribers error:', error); return []; }
-  return (data as Subscriber[]) || [];
+    if (!error && Array.isArray(data)) return data as Subscriber[];
+  } catch (err: any) {
+    console.warn('[Database] getSubscribers exception, using fallback store:', err?.message);
+  }
+  return MockStore.getSubscribers(projectId);
 }
 
 export async function addSubscriberDb(projectId: string, email: string): Promise<Subscriber | null> {

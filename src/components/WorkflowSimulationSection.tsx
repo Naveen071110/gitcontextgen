@@ -112,9 +112,9 @@ export default function WorkflowSimulationSection() {
                 )}
                 {selectedFormat === 'cursor' && (
                   <>
-                    <p className="text-indigo-300 font-bold">// Rules for Cursor AI Agent</p>
-                    <p className="text-white/70">rule: "Always check existing file imports before creating new ones"</p>
-                    <p className="text-white/70">rule: "Follow strict Tailwind styling guidelines"</p>
+                    <p className="text-indigo-300 font-bold">{'// Rules for Cursor AI Agent'}</p>
+                    <p className="text-white/70">rule: &quot;Always check existing file imports before creating new ones&quot;</p>
+                    <p className="text-white/70">rule: &quot;Follow strict Tailwind styling guidelines&quot;</p>
                   </>
                 )}
                 {selectedFormat === 'replit' && (

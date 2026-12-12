@@ -54,16 +54,19 @@ export function getMemoryDbPath(repoPath = process.cwd()) {
         return path.join(getGlobalMemoryDirectory(), 'memory.db');
     }
 }
-let cachedDriver = null;
+// Cache drivers per dbPath so a long-lived multi-repo process never cross-writes
+// one repo's memory into another repo's database file.
+const cachedDrivers = new Map();
 async function getDatabaseDriver(dbPath) {
-    if (cachedDriver)
-        return cachedDriver;
+    const cached = cachedDrivers.get(dbPath);
+    if (cached)
+        return cached;
     try {
         // Dynamically import node:sqlite for Node 22+ ESM
-        // @ts-ignore
+        // @ts-expect-error node:sqlite types are unavailable in this Node.js version's @types set
         const { DatabaseSync } = await import('node:sqlite');
         const db = new DatabaseSync(dbPath);
-        cachedDriver = {
+        const driver = {
             engine: 'node:sqlite',
             exec: (sql) => db.exec(sql),
             run: (sql, params) => {
@@ -75,14 +78,15 @@ async function getDatabaseDriver(dbPath) {
                 return stmt.all(...params);
             },
         };
-        return cachedDriver;
+        cachedDrivers.set(dbPath, driver);
+        return driver;
     }
     catch {
         // node:sqlite not available
     }
     // Resilient JSON store fallback
     const jsonPath = dbPath.replace(/\.db$/, '.json');
-    cachedDriver = {
+    const driver = {
         engine: 'fallback_json',
         exec: () => { },
         run: (sql, params) => {
@@ -92,14 +96,20 @@ async function getDatabaseDriver(dbPath) {
                     memories = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
                 }
                 if (sql.includes('INSERT')) {
-                    const [id, repo_id, category, topic, content, source_agent] = params;
+                    // Mirrors the INSERT column order:
+                    // (id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent)
+                    const [id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent] = params;
                     const now = new Date().toISOString();
                     memories.push({
                         id,
                         repo_id,
+                        session_id: session_id ?? null,
                         category,
+                        memory_type: memory_type ?? null,
                         topic,
                         content,
+                        tags: tags ?? null,
+                        commit_sha: commit_sha ?? null,
                         created_at: now,
                         updated_at: now,
                         source_agent: source_agent || 'mcp_client',
@@ -120,7 +130,8 @@ async function getDatabaseDriver(dbPath) {
             return [];
         },
     };
-    return cachedDriver;
+    cachedDrivers.set(dbPath, driver);
+    return driver;
 }
 /**
  * Initializes the SQLite agent_memories table and indexes

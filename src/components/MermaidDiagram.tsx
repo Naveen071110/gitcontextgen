@@ -197,6 +197,11 @@ function sanitizeMermaidChart(raw: string): string {
   if (!raw) return '';
   let cleaned = raw.trim();
 
+  // Strip HTML tags, dangerous click directives, and javascript: URI schemes to prevent DOM XSS
+  cleaned = cleaned.replace(/<[^>]*>/g, '');
+  cleaned = cleaned.replace(/^\s*click\s+.*$/gim, '');
+  cleaned = cleaned.replace(/javascript:/gi, 'blocked:');
+
   // Quote unquoted bracket labels: A[Some / Label & More] -> A["Some / Label & More"]
   cleaned = cleaned.replace(/([A-Za-z0-9_]+)\[([^"\]\n\r]+)\]/g, (_, id, label) => {
     const safeLabel = label.replace(/"/g, "'").trim();
@@ -231,6 +236,7 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isFullscreen]);
   const [isRendering, setIsRendering] = useState(true);
+  const [isFallback, setIsFallback] = useState(false);
 
   // Safely memoize Kroki URLs to never crash during render
   const activeKrokiUrls = useMemo(() => {
@@ -250,6 +256,7 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
     async function renderMermaid() {
       setIsRendering(true);
       setError(null);
+      setIsFallback(false);
 
       if (!chart || typeof window === 'undefined') {
         if (isMounted) setIsRendering(false);
@@ -265,6 +272,7 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
           const fallback = generateFallbackSvg(chart);
           if (isMounted) {
             setSvgContent(fallback);
+            setIsFallback(true);
             setIsRendering(false);
           }
           return;
@@ -275,6 +283,7 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
           const { svg } = await mermaid.render(id, sanitized);
           if (isMounted) {
             setSvgContent(svg);
+            setIsFallback(false);
             setIsRendering(false);
           }
         } finally {
@@ -293,6 +302,7 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
         const fallbackSvg = generateFallbackSvg(chart);
         if (isMounted) {
           setSvgContent(fallbackSvg);
+          setIsFallback(true);
           setError(null); // Clear error so the user gets the clean fallback SVG immediately
           setIsRendering(false);
         }
@@ -452,6 +462,12 @@ export default function MermaidDiagram({ chart, className = '', onReanalyze, kro
       </div>
 
       {/* Main Diagram Area */}
+        {isFallback && !isRendering && (
+          <div className="mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-300 text-[11px] font-mono leading-relaxed">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>Mermaid parser fell back to a simplified auto-generated topology — this diagram is <strong>not</strong> the authoritative architecture. Use it as a starting point only.</span>
+          </div>
+        )}
       <div className="p-5 sm:p-6 overflow-auto flex-1 min-h-[380px] flex items-center justify-center relative select-none">
         {isRendering ? (
           <div className="flex flex-col items-center gap-3 text-white/60">

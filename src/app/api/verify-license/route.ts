@@ -33,8 +33,9 @@ export async function POST(req: Request) {
 
     const apiKey = process.env.DODO_PAYMENTS_API_KEY?.trim();
     const isPlaceholderKey = isDodoApiKeyPlaceholder(apiKey);
+    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
 
-    if (isTestKey || isPlaceholderKey || process.env.NODE_ENV === 'development') {
+    if (isDevOrTest && (isTestKey || isPlaceholderKey)) {
       if (cleanedKey === 'invalid_key' || cleanedKey === 'expired_key') {
         return NextResponse.json(
           { valid: false, error: 'License key is invalid or expired.' },

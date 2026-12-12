@@ -57,21 +57,12 @@ export const metadata: Metadata = {
     siteName: "GitContextGen",
     locale: "en_US",
     type: "website",
-    images: [
-      {
-        url: `${siteUrl}/og-image.png`,
-        width: 1200,
-        height: 630,
-        alt: "GitContextGen AI Context Engine & Repository Auditor",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "GitContextGen | High-Fidelity AI Context Engine for Everyone Who Builds",
     description:
       "Automatically audit any repository, resolve complex logic, and deliver a zero-hallucination 'Floor Plan' directly to Cursor, Claude, or Replit. Built for Agencies, Solopreneurs, and No-Code Builders.",
-    images: [`${siteUrl}/og-image.png`],
   },
   alternates: {
     canonical: siteUrl,
@@ -97,8 +88,8 @@ const jsonLd = {
   offers: [
     {
       "@type": "Offer",
-      name: "Solo Builder Plan (Monthly)",
-      price: "19",
+      name: "Starter Solo Plan (Monthly)",
+      price: "9",
       priceCurrency: "USD",
       priceValidUntil: "2027-12-31",
       availability: "https://schema.org/InStock",
@@ -106,12 +97,30 @@ const jsonLd = {
     },
     {
       "@type": "Offer",
-      name: "Solo Builder Plan (Yearly)",
-      price: "16",
+      name: "Starter Solo Plan (Yearly)",
+      price: "6",
       priceCurrency: "USD",
       priceValidUntil: "2027-12-31",
       availability: "https://schema.org/InStock",
-      description: "Billed annually at $192/year (Save 15%)."
+      description: "Billed annually at $72/year."
+    },
+    {
+      "@type": "Offer",
+      name: "Pro Builder Plan (Monthly)",
+      price: "24",
+      priceCurrency: "USD",
+      priceValidUntil: "2027-12-31",
+      availability: "https://schema.org/InStock",
+      description: "For professional developers managing multi-repository contexts."
+    },
+    {
+      "@type": "Offer",
+      name: "Pro Builder Plan (Yearly)",
+      price: "19",
+      priceCurrency: "USD",
+      priceValidUntil: "2027-12-31",
+      availability: "https://schema.org/InStock",
+      description: "Billed annually at $228/year."
     },
     {
       "@type": "Offer",
@@ -125,20 +134,11 @@ const jsonLd = {
     {
       "@type": "Offer",
       name: "Agency Pro Plan (Yearly)",
-      price: "67",
+      price: "59",
       priceCurrency: "USD",
       priceValidUntil: "2027-12-31",
       availability: "https://schema.org/InStock",
-      description: "Billed annually at $804/year (Save 15%)."
-    },
-    {
-      "@type": "Offer",
-      name: "Founder Lifetime Pass (One-Time)",
-      price: "249",
-      priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "Permanent lifetime access to all current and future AI context tools with zero recurring subscription fees."
+      description: "Billed annually at $708/year."
     }
   ],
   description:

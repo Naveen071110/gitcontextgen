@@ -114,17 +114,20 @@ interface DatabaseDriver {
   query<T = any>(sql: string, params: any[]): T[];
 }
 
-let cachedDriver: DatabaseDriver | null = null;
+// Cache drivers per dbPath so a long-lived multi-repo process never cross-writes
+// one repo's memory into another repo's database file.
+const cachedDrivers = new Map<string, DatabaseDriver>();
 
 async function getDatabaseDriver(dbPath: string): Promise<DatabaseDriver> {
-  if (cachedDriver) return cachedDriver;
+  const cached = cachedDrivers.get(dbPath);
+  if (cached) return cached;
 
   try {
     // Dynamically import node:sqlite for Node 22+ ESM
-    // @ts-ignore
+    // @ts-expect-error node:sqlite types are unavailable in this Node.js version's @types set
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(dbPath);
-    cachedDriver = {
+    const driver: DatabaseDriver = {
       engine: 'node:sqlite',
       exec: (sql: string) => db.exec(sql),
       run: (sql: string, params: any[]) => {
@@ -136,14 +139,15 @@ async function getDatabaseDriver(dbPath: string): Promise<DatabaseDriver> {
         return stmt.all(...params) as T[];
       },
     };
-    return cachedDriver;
+    cachedDrivers.set(dbPath, driver);
+    return driver;
   } catch {
     // node:sqlite not available
   }
 
   // Resilient JSON store fallback
   const jsonPath = dbPath.replace(/\.db$/, '.json');
-  cachedDriver = {
+  const driver: DatabaseDriver = {
     engine: 'fallback_json',
     exec: () => {},
     run: (sql: string, params: any[]) => {
@@ -153,18 +157,24 @@ async function getDatabaseDriver(dbPath: string): Promise<DatabaseDriver> {
           memories = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
         }
         if (sql.includes('INSERT')) {
-          const [id, repo_id, category, topic, content, source_agent] = params;
+          // Mirrors the INSERT column order:
+          // (id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent)
+          const [id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent] = params;
           const now = new Date().toISOString();
           memories.push({
             id,
             repo_id,
+            session_id: session_id ?? null,
             category,
+            memory_type: memory_type ?? null,
             topic,
             content,
+            tags: tags ?? null,
+            commit_sha: commit_sha ?? null,
             created_at: now,
             updated_at: now,
             source_agent: source_agent || 'mcp_client',
-          });
+          } as unknown as AgentMemory);
           fs.writeFileSync(jsonPath, JSON.stringify(memories, null, 2), 'utf-8');
         }
       } catch {}
@@ -180,7 +190,8 @@ async function getDatabaseDriver(dbPath: string): Promise<DatabaseDriver> {
     },
   };
 
-  return cachedDriver;
+  cachedDrivers.set(dbPath, driver);
+  return driver;
 }
 
 /**

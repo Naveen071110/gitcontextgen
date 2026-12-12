@@ -76,12 +76,19 @@ CREATE POLICY "Users can manage their own projects"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
--- Public can read projects by slug for public changelogs (/p/[slug])
-CREATE POLICY "Public can view project basic metadata"
+-- Restrict direct table SELECT to project owners only; prevent anon harvesting of webhook_secret & user_id
+CREATE POLICY "Owners can view full project details"
   ON public.projects
   FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+-- Public-safe view exposing only non-sensitive changelog metadata (never webhook_secret or user_id)
+CREATE OR REPLACE VIEW public.public_projects AS
+  SELECT id, repo_name, repo_url, slug, status, branding_color, audience_tone, created_at
+  FROM public.projects;
+
+GRANT SELECT ON public.public_projects TO anon, authenticated;
 
 -- ------------------------------------------------------------------------------
 -- Doc Assets Policies

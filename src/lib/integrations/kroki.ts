@@ -28,11 +28,27 @@ function encodeDiagram(source: string): string {
         return deflated.toString('base64url');
       }
     } catch {
-      // Fall through to universal base64url
+      // Fall through to pako / universal deflate
     }
   }
 
-  // 2. Universal fallback (safe in all browsers, workers, and runtimes)
+  // 2. Synchronous pako deflate (isomorphic for browser & workers)
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pako = require('pako');
+    if (typeof pako?.deflate === 'function') {
+      const compressed: Uint8Array = pako.deflate(new TextEncoder().encode(source), { level: 9 });
+      let binary = '';
+      for (let i = 0; i < compressed.length; i++) {
+        binary += String.fromCharCode(compressed[i]);
+      }
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+  } catch {
+    // Fall through to safe uncompressed fallback
+  }
+
+  // 3. Universal fallback (safe in all browsers, workers, and runtimes)
   try {
     if (typeof Buffer !== 'undefined') {
       return Buffer.from(source, 'utf-8').toString('base64url');

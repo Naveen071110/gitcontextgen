@@ -188,9 +188,10 @@ export async function POST(request: Request) {
       subscribersNotified: subscriberEmails.length,
     });
   } catch (err: any) {
-    console.error('Error handling GitHub push webhook:', err);
+    const requestId = 'wh_gh_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+    console.error(`[GitHub Webhook] [${requestId}] Error handling push webhook:`, err);
     return NextResponse.json(
-      { error: err?.message || 'Webhook processing failed' },
+      { error: 'Webhook processing failed', requestId },
       { status: 500 }
     );
   }

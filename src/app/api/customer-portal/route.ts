@@ -12,6 +12,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Billing is not available yet' }, { status: 503 });
   }
 
+  const requestId = 'portal_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+
   try {
     const body = await req.json().catch(() => ({}));
 
@@ -76,9 +78,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ url: portalUrl });
   } catch (error: any) {
-    console.error('Dodo Customer Portal Session Error:', error);
+    console.error(`[Dodo Customer Portal] [${requestId}] Session error:`, error);
     return NextResponse.json(
-      { error: error.message || 'Unable to create customer portal session' },
+      { error: 'Unable to create customer portal session', requestId },
       { status: 500 }
     );
   }

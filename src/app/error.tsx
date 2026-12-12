@@ -27,8 +27,13 @@ export default function GlobalErrorPage({
             Workspace Display Notice
           </h2>
           <p className="text-xs text-[#8b949e] leading-relaxed">
-            {error?.message || 'An unexpected error occurred while loading this view. You can reload or return to your dashboard.'}
+            An unexpected error occurred while loading this view. You can reload or return to your dashboard.
           </p>
+          {error?.digest && (
+            <p className="text-[11px] font-mono text-[#6e7681]">
+              Reference: {error.digest}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 pt-2">

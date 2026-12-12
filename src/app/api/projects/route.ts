@@ -9,6 +9,10 @@ import { parseGitHubUrl, fetchGitHubRepoDetails } from '@/lib/github';
 import { analyzeCodebase } from '@/lib/analyzer/engine';
 import { isTestHarnessEnabled } from '@/lib/env';
 
+function createRequestId(): string {
+  return 'proj_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+}
+
 async function resolveUser(req: Request) {
   // Test/Mock bypass header strictly when test harness is explicitly enabled
   if (isTestHarnessEnabled()) {
@@ -38,8 +42,13 @@ export async function GET(req: Request) {
     const userProjects = projects.filter(p => p.user_id === user.id);
     return NextResponse.json({ success: true, projects: userProjects });
   } catch (err: any) {
+    const requestId = createRequestId();
     const status = err?.status === 503 ? 503 : 500;
-    return NextResponse.json({ error: err?.message || 'Failed to list projects' }, { status });
+    console.error(`[API /api/projects GET] [${requestId}]`, err);
+    return NextResponse.json(
+      { error: status === 503 ? 'Service temporarily unavailable.' : 'Failed to list projects.', requestId },
+      { status }
+    );
   }
 }
 
@@ -124,8 +133,13 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ success: true, project }, { status: 201 });
   } catch (err: any) {
+    const requestId = createRequestId();
     const status = err?.status === 503 ? 503 : 500;
-    return NextResponse.json({ error: err?.message || 'Failed to create project.' }, { status });
+    console.error(`[API /api/projects POST] [${requestId}]`, err);
+    return NextResponse.json(
+      { error: status === 503 ? 'Service temporarily unavailable.' : 'Failed to create project.', requestId },
+      { status }
+    );
   }
 }
 
@@ -166,8 +180,13 @@ export async function DELETE(req: Request) {
     const success = await deleteProjectDb(projectId, user.id);
     return NextResponse.json({ success });
   } catch (err: any) {
+    const requestId = createRequestId();
     const status = err?.status === 503 ? 503 : 500;
-    return NextResponse.json({ error: err?.message || 'Failed to delete project.' }, { status });
+    console.error(`[API /api/projects DELETE] [${requestId}]`, err);
+    return NextResponse.json(
+      { error: status === 503 ? 'Service temporarily unavailable.' : 'Failed to delete project.', requestId },
+      { status }
+    );
   }
 }
 
@@ -205,7 +224,12 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json({ success: true, project });
   } catch (err: any) {
+    const requestId = createRequestId();
     const status = err?.status === 503 ? 503 : 500;
-    return NextResponse.json({ error: err?.message || 'Failed to update project.' }, { status });
+    console.error(`[API /api/projects PATCH] [${requestId}]`, err);
+    return NextResponse.json(
+      { error: status === 503 ? 'Service temporarily unavailable.' : 'Failed to update project.', requestId },
+      { status }
+    );
   }
 }

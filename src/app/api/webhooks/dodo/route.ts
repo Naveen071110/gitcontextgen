@@ -253,7 +253,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ received: true, event: eventType });
   } catch (error: any) {
-    console.error('[Dodo Webhook] Error processing event:', error);
-    return NextResponse.json({ error: error?.message || 'Internal Webhook Error' }, { status: 500 });
+    const requestId = 'wh_dodo_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+    console.error(`[Dodo Webhook] [${requestId}] Error processing event:`, error);
+    return NextResponse.json({ error: 'Internal Webhook Error', requestId }, { status: 500 });
   }
 }

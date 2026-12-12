@@ -115,8 +115,9 @@ export async function GET(req: Request) {
     const statusCode = isTimeout ? 504 : err?.status || 500;
     const errorMsg = isTimeout
       ? 'GitHub took too long to respond. Please try the analysis again.'
-      : err?.message || 'Internal server error during analysis';
+      : 'Internal server error during analysis';
 
+    console.error(`[API /api/analyze] [${requestId}]`, err);
     return NextResponse.json({ error: errorMsg, requestId, progress: 'failed' }, { status: statusCode });
   }
 }
@@ -178,8 +179,9 @@ export async function POST(req: Request) {
     const statusCode = isTimeout ? 504 : err?.status || 500;
     const errorMsg = isTimeout
       ? 'GitHub took too long to respond. Please try the analysis again.'
-      : err?.message || 'Internal server error during analysis';
+      : 'Internal server error during analysis';
 
+    console.error(`[API /api/analyze] [${requestId}]`, err);
     return NextResponse.json({ error: errorMsg, requestId, progress: 'failed' }, { status: statusCode });
   }
 }

@@ -11,6 +11,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Billing is not available yet' }, { status: 503 });
   }
 
+  const requestId = 'lic_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+
   try {
     let body: any;
     try {
@@ -79,15 +81,16 @@ export async function POST(req: Request) {
         message: 'License key validated successfully with Dodo Payments.',
       });
     } catch (dodoErr: any) {
-      console.error('[Dodo Payments] License validation exception:', dodoErr?.message);
+      console.error(`[Dodo Payments] [${requestId}] License validation exception:`, dodoErr);
       return NextResponse.json(
-        { valid: false, error: dodoErr?.message || 'Failed to validate license with Dodo Payments.' },
+        { valid: false, error: 'Failed to validate license with Dodo Payments.', requestId },
         { status: 403 }
       );
     }
   } catch (err: any) {
+    console.error(`[API /api/verify-license] [${requestId}] Error:`, err);
     return NextResponse.json(
-      { error: err?.message || 'Internal server error during license validation.' },
+      { error: 'Internal server error during license validation.', requestId },
       { status: 500 }
     );
   }

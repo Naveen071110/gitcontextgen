@@ -34,7 +34,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ url: url.toString(), requestId, mode: session.mode });
   } catch (error: any) {
-    console.error('Dodo Checkout Session Error:', error);
-    return NextResponse.json({ error: error.message || 'Internal Checkout Error', requestId }, { status: 500 });
+    console.error(`[Dodo Checkout] [${requestId}] Session error:`, error);
+    return NextResponse.json({ error: 'Internal Checkout Error', requestId }, { status: 500 });
   }
 }

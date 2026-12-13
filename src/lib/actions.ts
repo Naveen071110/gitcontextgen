@@ -7,8 +7,9 @@ import { calculateReadinessScore, ExportFormat } from './readiness';
 import { isTestHarnessEnabled, changelogEnabled } from './env';
 import { APP_ORIGIN } from './config';
 import { getUpstashRedis } from './redis';
-import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs } from './types';
+import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs, MemoryCategory, ProjectMemory } from './types';
 import { analyzeCodebase } from './analyzer/engine';
+import { sanitizeSecrets } from './sanitizer/engine';
 import {
   getUserProjects,
   getUserSubscriptionDb,
@@ -23,6 +24,9 @@ import {
   addReleaseDb,
   getSubscribers,
   addSubscriberDb,
+  getProjectMemoriesDb,
+  addProjectMemoryDb,
+  deleteProjectMemoryDb,
 } from './db';
 import { sendBroadcastEmail } from './resend';
 import { auditPackageVulnerabilities } from './integrations/osv';
@@ -309,6 +313,11 @@ ${finalClaudeMd.replace(/^#\s+CLAUDE\.md[^\n]*\n/, '')}`;
       contextMarkdown: finalClaudeMd,
       mermaidArchitecture: finalMermaidArchitecture,
       analyzedAt: new Date().toISOString(),
+      commitSha: repoInfo.recentCommits?.[0]?.sha,
+      totalFiles: repoInfo.totalFiles,
+      skippedFilesCount: repoInfo.skippedFilesCount,
+      sanitizedSecretsCount: repoInfo.sanitizedSecretsCount,
+      sanitizedSecretTypes: repoInfo.sanitizedSecretTypes,
       licenseSpdx: repoInfo.licenseSpdx || undefined,
       radarChartUrl,
       krokiDiagramUrls: krokiUrls,
@@ -673,6 +682,11 @@ export async function createAndAnalyzeProjectAction(payload: {
       contextMarkdown,
       mermaidArchitecture,
       analyzedAt: new Date().toISOString(),
+      commitSha: repoInfo.recentCommits?.[0]?.sha,
+      totalFiles: repoInfo.totalFiles,
+      skippedFilesCount: repoInfo.skippedFilesCount,
+      sanitizedSecretsCount: repoInfo.sanitizedSecretsCount,
+      sanitizedSecretTypes: repoInfo.sanitizedSecretTypes,
       licenseSpdx: repoInfo.licenseSpdx || undefined,
       radarChartUrl,
       krokiDiagramUrls: krokiUrls,
@@ -910,3 +924,105 @@ export async function addSubscriberAction(
 }
 
 export const subscribeEmailAction = addSubscriberAction;
+
+const VALID_MEMORY_CATEGORIES = new Set<MemoryCategory>(['architecture', 'bug_fix', 'convention', 'env_config']);
+
+export async function getProjectMemoriesAction(
+  repoKey?: string
+): Promise<{ success: boolean; data?: ProjectMemory[]; error?: string }> {
+  try {
+    if (repoKey !== undefined && (typeof repoKey !== 'string' || repoKey.length > 150)) {
+      return { success: false, error: 'Invalid repository key.' };
+    }
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!await checkActionRateLimit('getMemories', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const memories = await getProjectMemoriesDb(user.id, repoKey);
+    return { success: true, data: memories };
+  } catch (err: unknown) {
+    console.error('Error loading project memories:', err);
+    return { success: false, error: 'Failed to load project memories.' };
+  }
+}
+
+export async function addProjectMemoryAction(payload: {
+  repoKey: string;
+  topic: string;
+  category: MemoryCategory;
+  content: string;
+  commitSha?: string;
+  sourceAgent?: string;
+}): Promise<{ success: boolean; data?: ProjectMemory; error?: string }> {
+  try {
+    if (!payload || typeof payload !== 'object') {
+      return { success: false, error: 'Invalid payload.' };
+    }
+    if (!isValidNonEmptyString(payload.repoKey, 150)) {
+      return { success: false, error: 'Valid repository identifier (owner/repo) is required.' };
+    }
+    if (!isValidNonEmptyString(payload.topic, 160)) {
+      return { success: false, error: 'Memory topic is required (max 160 characters).' };
+    }
+    if (!VALID_MEMORY_CATEGORIES.has(payload.category)) {
+      return { success: false, error: 'Invalid memory category.' };
+    }
+    if (!isValidNonEmptyString(payload.content, 4000)) {
+      return { success: false, error: 'Memory details are required (max 4000 characters).' };
+    }
+    if (payload.commitSha !== undefined && (typeof payload.commitSha !== 'string' || payload.commitSha.length > 64)) {
+      return { success: false, error: 'Invalid commit SHA.' };
+    }
+
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      return { success: false, error: 'Unauthorized: Sign in to save project memories.' };
+    }
+    if (!await checkActionRateLimit('addMemory', user.id, 30, 60_000)) {
+      return { success: false, error: 'Too many memory write requests. Please wait a moment.' };
+    }
+
+    // Scrub potential credentials before persisting to cloud memory
+    const safeTopic = sanitizeSecrets(payload.topic.trim());
+    const safeContent = sanitizeSecrets(payload.content.trim());
+
+    const memory = await addProjectMemoryDb(user.id, {
+      repo_key: payload.repoKey.trim().toLowerCase(),
+      topic: safeTopic,
+      category: payload.category,
+      content: safeContent,
+      commit_sha: payload.commitSha?.trim() || undefined,
+      source_agent: typeof payload.sourceAgent === 'string' ? payload.sourceAgent.slice(0, 64) : 'dashboard',
+    });
+
+    return { success: true, data: memory };
+  } catch (err: unknown) {
+    console.error('Error saving project memory:', err);
+    return { success: false, error: 'Failed to save project memory.' };
+  }
+}
+
+export async function deleteProjectMemoryAction(
+  memoryId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    if (!isValidNonEmptyString(memoryId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid memory ID.' };
+    }
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!await checkActionRateLimit('deleteMemory', user.id, 30, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const deleted = await deleteProjectMemoryDb(user.id, memoryId.trim());
+    if (!deleted) return { success: false, error: 'Memory not found or access denied.' };
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('Error deleting project memory:', err);
+    return { success: false, error: 'Failed to delete project memory.' };
+  }
+}

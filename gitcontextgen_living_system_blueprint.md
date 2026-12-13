@@ -448,6 +448,17 @@ On branch `fix/prelaunch-security`, a pre-launch AppSec & production-readiness a
 
 ---
 
+### 4.8 Persistent Cross-LLM "Second Brain" & Trust Verification Evolution (Phases A–D)
+
+* **Phase A (Cloud Project Memory & Universal LLM Primer — Complete):**
+  - Added user-owned `public.project_memories` table ([supabase/schema.sql](supabase/schema.sql), [supabase/migrations/202612130001_project_memories.sql](supabase/migrations/202612130001_project_memories.sql)) with strict owner-only RLS (`auth.uid() = user_id`), dual-mode helpers in [src/lib/db.ts](src/lib/db.ts) & [src/lib/mockStore.ts](src/lib/mockStore.ts), and hardened actions in [src/lib/actions.ts](src/lib/actions.ts) that run `sanitizeSecrets()` before persisting.
+  - Added pure compact formatter [src/lib/primer.ts](src/lib/primer.ts) (`buildUniversalLlmPrimer`), surfaced a **Copy LLM Primer** button + **Project Second Brain** panel in [src/components/RepoWorkspaceView.tsx](src/components/RepoWorkspaceView.tsx) and [src/app/dashboard/[id]/ProjectDetailClient.tsx](src/app/dashboard/[id]/ProjectDetailClient.tsx), and wired `gitcontextgen prime [path]` in [mcp-server/src/commands/prime.ts](mcp-server/src/commands/prime.ts).
+* **Phase B (Expanded Secret Sanitizer & Proof Receipt — Complete):**
+  - Consolidated secret scrubbing into [src/lib/sanitizer/engine.ts](src/lib/sanitizer/engine.ts) (`sanitizeSecretsWithAudit` / `safeSanitizeSecretsWithAudit`), adding Google (`AIza...`), Slack (`xox...`), Resend (`re_...`), Dodo, Signed JWTs, and extra `.env` credential patterns while removing the duplicate implementation from [src/lib/github.ts](src/lib/github.ts).
+  - Updated [src/lib/types.ts](src/lib/types.ts), [src/lib/github.ts](src/lib/github.ts), [src/lib/actions.ts](src/lib/actions.ts), and [src/components/RepoWorkspaceView.tsx](src/components/RepoWorkspaceView.tsx) so live analyses display verified `commitSha`, `skippedFilesCount`, `sanitizedSecretsCount`, and `sanitizedSecretTypes` cleanly in the Transparency Receipt (without exposing secret values).
+
+---
+
 ## Section 5: Team Readiness & Collaboration Architecture Requirements
 
 To prepare GitContextGen for multi-seat engineering teams and enterprise environments without violating the **Backend Freeze Protocol**, the following architectural specifications define the exact backend and infrastructure requirements for future collaboration capabilities:

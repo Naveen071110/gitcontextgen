@@ -6,9 +6,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import RepoWorkspaceView from '@/components/RepoWorkspaceView';
-import { Project, DocAsset, RepositoryAnalysisResult } from '@/lib/types';
+import { Project, DocAsset, RepositoryAnalysisResult, ProjectMemory, MemoryCategory } from '@/lib/types';
 import { createClient } from '@/lib/supabase/client';
-import { getProjectAction, getDocAssetsAction } from '@/lib/actions';
+import {
+  getProjectAction,
+  getDocAssetsAction,
+  getProjectMemoriesAction,
+  addProjectMemoryAction,
+  deleteProjectMemoryAction,
+} from '@/lib/actions';
 import { generateKrokiDiagramUrls } from '@/lib/integrations/kroki';
 import { Loader2, Lock, ChevronLeft } from 'lucide-react';
 
@@ -19,6 +25,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
   const [project, setProject] = useState<Project | null>(null);
   const [docAssets, setDocAssets] = useState<DocAsset[]>([]);
+  const [memories, setMemories] = useState<ProjectMemory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
 
@@ -87,6 +94,14 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
             },
           ];
           setDocAssets(synthesized);
+        }
+
+        if (currentProject) {
+          const rawRepoKey = (currentProject.repo_name || currentProject.repo_url.replace('https://github.com/', '').replace('.git', '')).toLowerCase();
+          const memRes = await getProjectMemoriesAction(rawRepoKey);
+          if (memRes.success && memRes.data) {
+            setMemories(memRes.data);
+          }
         }
       } catch (err) {
         console.error('Load error:', err);
@@ -184,6 +199,30 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     deepseekEnhanced: project.analysis_results?.deepseekEnhanced || false,
   };
 
+  const repoKeyNormalized = `${owner}/${repo}`.toLowerCase();
+
+  const handleAddMemory = async (payload: { topic: string; category: MemoryCategory; content: string }) => {
+    const res = await addProjectMemoryAction({
+      repoKey: repoKeyNormalized,
+      topic: payload.topic,
+      category: payload.category,
+      content: payload.content,
+      sourceAgent: 'dashboard',
+    });
+    if (res.success && res.data) {
+      setMemories((prev) => [res.data!, ...prev]);
+    } else {
+      throw new Error(res.error || 'Failed to save memory');
+    }
+  };
+
+  const handleDeleteMemory = async (memoryId: string) => {
+    const res = await deleteProjectMemoryAction(memoryId);
+    if (res.success) {
+      setMemories((prev) => prev.filter((m) => m.id !== memoryId));
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] font-sans flex flex-col">
       <Navbar />
@@ -194,6 +233,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
           isGuest={false}
           isSaved={true}
           showBackToDashboard={true}
+          memories={memories}
+          onAddMemory={handleAddMemory}
+          onDeleteMemory={handleDeleteMemory}
         />
       </main>
     </div>

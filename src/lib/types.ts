@@ -98,6 +98,11 @@ export interface RepositoryAnalysisResult {
   contextMarkdown: string;
   mermaidArchitecture: string;
   analyzedAt: string;
+  commitSha?: string;
+  totalFiles?: number;
+  skippedFilesCount?: number;
+  sanitizedSecretsCount?: number;
+  sanitizedSecretTypes?: string[];
   licenseSpdx?: string;
   radarChartUrl?: string;
   krokiDiagramUrls?: {
@@ -171,5 +176,20 @@ export interface DeepSeekAnalysisResult {
   };
   costUsd?: number;
   reason?: string;
+}
+
+export type MemoryCategory = 'architecture' | 'bug_fix' | 'convention' | 'env_config';
+
+export interface ProjectMemory {
+  id: string;
+  user_id?: string;
+  repo_key: string;
+  topic: string;
+  category: MemoryCategory;
+  content: string;
+  commit_sha?: string;
+  source_agent?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 

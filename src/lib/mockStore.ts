@@ -1,4 +1,4 @@
-import { Project, DocAsset, Release, Subscriber, UserSubscription, DfyOnboarding } from './types';
+import { Project, DocAsset, Release, Subscriber, UserSubscription, DfyOnboarding, ProjectMemory } from './types';
 
 // In-memory global store with globalThis persistence
 const globalObj = globalThis as unknown as {
@@ -9,6 +9,7 @@ const globalObj = globalThis as unknown as {
   __memorySubscriptions?: Map<string, UserSubscription>;
   __memoryDfyOnboardings?: Map<string, DfyOnboarding>;
   __memoryL2Cache?: Map<string, { data: any; timestamp: number }>;
+  __memoryProjectMemories?: Map<string, ProjectMemory>;
 };
 
 const memoryProjects: Map<string, Project> = globalObj.__memoryProjects || (globalObj.__memoryProjects = new Map());
@@ -18,6 +19,7 @@ const memorySubscribers: Map<string, Subscriber[]> = globalObj.__memorySubscribe
 const memorySubscriptions: Map<string, UserSubscription> = globalObj.__memorySubscriptions || (globalObj.__memorySubscriptions = new Map());
 const memoryDfyOnboardings: Map<string, DfyOnboarding> = globalObj.__memoryDfyOnboardings || (globalObj.__memoryDfyOnboardings = new Map());
 const memoryL2Cache: Map<string, { data: any; timestamp: number }> = globalObj.__memoryL2Cache || (globalObj.__memoryL2Cache = new Map());
+const memoryProjectMemories: Map<string, ProjectMemory> = globalObj.__memoryProjectMemories || (globalObj.__memoryProjectMemories = new Map());
 
 // Seed mock project ONLY in non-production dev/test environments (never in production)
 const sampleId = 'demo-project-123';
@@ -299,6 +301,42 @@ export const MockStore = {
     memorySubscriptions.clear();
     memoryDfyOnboardings.clear();
     memoryL2Cache.clear();
+    memoryProjectMemories.clear();
+  },
+
+  getMemories(userId: string, repoKey?: string): ProjectMemory[] {
+    if (!userId) return [];
+    const normalizedRepo = repoKey?.trim().toLowerCase();
+    return Array.from(memoryProjectMemories.values())
+      .filter((m) => m.user_id === userId && (!normalizedRepo || m.repo_key === normalizedRepo))
+      .sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime());
+  },
+
+  addMemory(
+    userId: string,
+    payload: Omit<ProjectMemory, 'id' | 'user_id' | 'created_at' | 'updated_at'>
+  ): ProjectMemory {
+    const now = new Date().toISOString();
+    const record: ProjectMemory = {
+      id: 'mem_' + crypto.randomUUID().slice(0, 10),
+      user_id: userId,
+      repo_key: payload.repo_key.trim().toLowerCase(),
+      topic: payload.topic,
+      category: payload.category,
+      content: payload.content,
+      commit_sha: payload.commit_sha,
+      source_agent: payload.source_agent || 'manual',
+      created_at: now,
+      updated_at: now,
+    };
+    memoryProjectMemories.set(record.id, record);
+    return record;
+  },
+
+  deleteMemory(userId: string, memoryId: string): boolean {
+    const existing = memoryProjectMemories.get(memoryId);
+    if (!existing || existing.user_id !== userId) return false;
+    return memoryProjectMemories.delete(memoryId);
   },
 
   // L2 Persistent Cache (12-Hour TTL)

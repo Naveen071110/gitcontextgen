@@ -10,6 +10,7 @@ import { executeLint } from '../commands/lint.js';
 import { executeDoctor } from '../commands/doctor.js';
 import { executeHandoff } from '../commands/handoff.js';
 import { executeSync } from '../commands/sync.js';
+import { executePrime } from '../commands/prime.js';
 process.on('uncaughtException', (err) => {
     console.error('\n❌ Uncaught Exception:', err.message);
     process.exit(1);
@@ -162,6 +163,20 @@ else {
         }
         catch (err) {
             console.error('\n❌ Rules synchronization failed:', err.message);
+            process.exit(1);
+        }
+    });
+    program
+        .command('prime [path]')
+        .description('Outputs a compact Universal LLM Primer with architecture & recalled memories for any chat')
+        .option('-l, --limit <n>', 'Maximum recalled memories to include', '10')
+        .option('-o, --out <file>', 'Write primer to file instead of stdout')
+        .action(async (targetPath, options) => {
+        try {
+            await executePrime(targetPath, options);
+        }
+        catch (err) {
+            console.error('\n❌ Primer generation failed:', err.message);
             process.exit(1);
         }
     });

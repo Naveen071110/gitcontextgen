@@ -12,6 +12,8 @@ import {
   DfyOnboarding,
   AnalyzedCodebaseOutputs,
   RepositoryAnalysisResult,
+  MemoryCategory,
+  ProjectMemory,
 } from './types';
 import { MockStore } from './mockStore';
 import { isTestHarnessEnabled } from './env';
@@ -692,5 +694,130 @@ export async function saveL2CachedAnalysis(
     );
   } catch (err: any) {
     console.warn('[L2 Cache] Could not persist to Supabase cache_store:', err?.message);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Persistent Cloud Project Memories (Universal LLM Second Brain)
+// ---------------------------------------------------------------------------
+
+export async function getProjectMemoriesDb(
+  scopedUserId: string,
+  repoKey?: string,
+  options?: { useAdmin?: boolean; limit?: number }
+): Promise<ProjectMemory[]> {
+  if (!scopedUserId) return [];
+  const normalizedRepo = repoKey?.trim().toLowerCase();
+  const limit = Math.min(Math.max(options?.limit ?? 30, 1), 100);
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.getMemories(scopedUserId, normalizedRepo).slice(0, limit);
+  }
+
+  try {
+    const supabase = options?.useAdmin ? createAdminClient() : await createClient();
+    let query = supabase
+      .from('project_memories')
+      .select('id, user_id, repo_key, topic, category, content, commit_sha, source_agent, created_at, updated_at')
+      .eq('user_id', scopedUserId)
+      .order('updated_at', { ascending: false })
+      .limit(limit);
+
+    if (normalizedRepo) {
+      query = query.eq('repo_key', normalizedRepo);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.warn('[Database] getProjectMemoriesDb error:', error.message);
+      throwServiceUnavailable('Unable to retrieve project memories.');
+    }
+    return (data as ProjectMemory[]) || [];
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] getProjectMemoriesDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+export async function addProjectMemoryDb(
+  scopedUserId: string,
+  payload: {
+    repo_key: string;
+    topic: string;
+    category: MemoryCategory;
+    content: string;
+    commit_sha?: string;
+    source_agent?: string;
+  },
+  options?: { useAdmin?: boolean }
+): Promise<ProjectMemory> {
+  if (!scopedUserId) throwServiceUnavailable('User identity required.');
+  const normalizedRepo = payload.repo_key.trim().toLowerCase();
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.addMemory(scopedUserId, {
+      repo_key: normalizedRepo,
+      topic: payload.topic,
+      category: payload.category,
+      content: payload.content,
+      commit_sha: payload.commit_sha,
+      source_agent: payload.source_agent || 'manual',
+    });
+  }
+
+  try {
+    const supabase = options?.useAdmin ? createAdminClient() : await createClient();
+    const { data, error } = await supabase
+      .from('project_memories')
+      .insert({
+        user_id: scopedUserId,
+        repo_key: normalizedRepo,
+        topic: payload.topic,
+        category: payload.category,
+        content: payload.content,
+        commit_sha: payload.commit_sha || null,
+        source_agent: payload.source_agent || 'manual',
+      })
+      .select('id, user_id, repo_key, topic, category, content, commit_sha, source_agent, created_at, updated_at')
+      .single();
+
+    if (!error && data) return data as ProjectMemory;
+    console.warn('[Database] addProjectMemoryDb error:', error?.message);
+    throwServiceUnavailable('Failed to save project memory.');
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] addProjectMemoryDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+export async function deleteProjectMemoryDb(scopedUserId: string, memoryId: string): Promise<boolean> {
+  if (!scopedUserId || !memoryId) return false;
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.deleteMemory(scopedUserId, memoryId);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from('project_memories')
+      .delete()
+      .eq('id', memoryId)
+      .eq('user_id', scopedUserId);
+
+    if (error) {
+      console.warn('[Database] deleteProjectMemoryDb error:', error.message);
+      throwServiceUnavailable('Failed to delete project memory.');
+    }
+    return true;
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] deleteProjectMemoryDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
   }
 }

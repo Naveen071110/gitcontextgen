@@ -2,7 +2,8 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { RepositoryAnalysisResult } from '@/lib/types';
+import { RepositoryAnalysisResult, ProjectMemory, MemoryCategory } from '@/lib/types';
+import { buildUniversalLlmPrimer } from '@/lib/primer';
 import MermaidDiagram from '@/components/MermaidDiagram';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import CodeViewer from '@/components/CodeViewer';
@@ -54,7 +55,10 @@ import {
   FolderTree,
   History,
   FileDiff,
-  ArrowRightLeft
+  ArrowRightLeft,
+  Brain,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 
 export interface RepoWorkspaceViewProps {
@@ -67,6 +71,9 @@ export interface RepoWorkspaceViewProps {
   isReAnalyzing?: boolean;
   showBackToDashboard?: boolean;
   className?: string;
+  memories?: ProjectMemory[];
+  onAddMemory?: (payload: { topic: string; category: MemoryCategory; content: string }) => Promise<void> | void;
+  onDeleteMemory?: (memoryId: string) => Promise<void> | void;
 }
 
 export type WorkspaceTabType = 'overview' | 'context' | 'rules' | 'mcp' | 'graph' | 'handoff';
@@ -627,6 +634,9 @@ export default function RepoWorkspaceView({
   isReAnalyzing = false,
   showBackToDashboard = false,
   className = '',
+  memories = [],
+  onAddMemory,
+  onDeleteMemory,
 }: RepoWorkspaceViewProps) {
   // Session snapshot retention
   const [internalPreviousResult, setInternalPreviousResult] = useState<RepositoryAnalysisResult | null>(null);
@@ -664,6 +674,35 @@ export default function RepoWorkspaceView({
 
   const hasBaseline = comparisonResult.hasBaseline;
   const activeAnalysisResult = (activeSnapshotView === 'prior' && effectivePreviousResult) ? effectivePreviousResult : result;
+  const universalPrimer = useMemo(
+    () => buildUniversalLlmPrimer(activeAnalysisResult, memories),
+    [activeAnalysisResult, memories]
+  );
+
+  const [memoryTopic, setMemoryTopic] = useState('');
+  const [memoryCategory, setMemoryCategory] = useState<MemoryCategory>('architecture');
+  const [memoryContent, setMemoryContent] = useState('');
+  const [isSavingMemory, setIsSavingMemory] = useState(false);
+
+  const handleSaveMemoryNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddMemory || !memoryTopic.trim() || !memoryContent.trim()) return;
+    setIsSavingMemory(true);
+    try {
+      await onAddMemory({
+        topic: memoryTopic.trim(),
+        category: memoryCategory,
+        content: memoryContent.trim(),
+      });
+      setMemoryTopic('');
+      setMemoryContent('');
+      triggerToast('✅ Saved memory to Project Brain');
+    } catch {
+      triggerToast('Failed to save memory note', 'error');
+    } finally {
+      setIsSavingMemory(false);
+    }
+  };
 
   const [activeTab, setActiveTab] = useState<WorkspaceTabType>('overview');
   const [setupTool, setSetupTool] = useState<'claude' | 'cursor' | 'copilot' | 'windsurf'>('claude');
@@ -1340,6 +1379,19 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                 <span>Save to Dashboard</span>
               </button>
             )}
+
+            <button
+              onClick={() => handleCopy(universalPrimer, 'header-universal-primer')}
+              className="px-3 py-1.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold transition flex items-center gap-1.5 cursor-pointer"
+              title="Copy a compact project memory prompt ready for ChatGPT, Claude, or Gemini"
+            >
+              {copiedSection === 'header-universal-primer' ? (
+                <Check className="w-3.5 h-3.5 text-[#3fb950]" />
+              ) : (
+                <Brain className="w-3.5 h-3.5 text-cyan-400" />
+              )}
+              <span>{copiedSection === 'header-universal-primer' ? 'Copied Primer!' : 'Copy LLM Primer'}</span>
+            </button>
 
             <a
               href={result.repoUrl || `https://github.com/${result.owner}/${result.repo}`}
@@ -2330,9 +2382,13 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Commit SHA:</span>
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]" title="Commit SHA is not exposed at root of RepositoryAnalysisResult">
-                            Not reported by this analysis
-                          </span>
+                          {commitSha ? (
+                            <span className="text-[#3fb950] font-bold">{commitSha.slice(0, 7)} (Verified)</span>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]" title="Commit SHA is not exposed on older saved snapshots">
+                              Not reported by this analysis
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2394,9 +2450,15 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Skipped File Count:</span>
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]" title="Skipped count is pre-filtered and not returned in the result payload">
-                            Not reported by this analysis
-                          </span>
+                          {typeof activeAnalysisResult.skippedFilesCount === 'number' ? (
+                            <span className="text-[#c9d1d9] font-semibold">
+                              {activeAnalysisResult.skippedFilesCount} excluded vendor/IDE nodes
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]" title="Skipped count is not present on older saved snapshots">
+                              Not reported by this analysis
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2444,13 +2506,21 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Redaction Classes:</span>
-                          <span className="text-[#79c0ff]">7 Regex Patterns (Stripe, AWS, PATs, AI, RSA, SSH, .env)</span>
+                          <span className="text-[#79c0ff]">12+ Patterns (Stripe, AWS, PATs, AI, Google, JWT, Resend, Slack, PEM, SSH, .env)</span>
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Redaction Count:</span>
-                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]">
-                            Not reported by this analysis
-                          </span>
+                          {typeof activeAnalysisResult.sanitizedSecretsCount === 'number' ? (
+                            <span className={activeAnalysisResult.sanitizedSecretsCount > 0 ? 'text-amber-300 font-semibold' : 'text-[#3fb950] font-semibold'}>
+                              {activeAnalysisResult.sanitizedSecretsCount === 0
+                                ? '0 secrets detected (clean)'
+                                : `${activeAnalysisResult.sanitizedSecretsCount} redacted (${(activeAnalysisResult.sanitizedSecretTypes || []).join(', ') || 'scrubbed'})`}
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]">
+                              Not reported by this analysis
+                            </span>
+                          )}
                         </div>
                       </div>
                       <p className="text-[10px] text-[#8b949e] pt-1 leading-snug">
@@ -3557,6 +3627,100 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
         {/* ===================================================================== */}
         {activeTab === 'mcp' && (
           <div className="space-y-6">
+            {/* Cloud Project Memory Vault & Cross-LLM Primer */}
+            <div className="p-5 rounded-xl bg-[#161b22] border border-cyan-500/30 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-[#f0f6fc] flex items-center gap-2">
+                    <Brain className="w-4 h-4 text-cyan-400" />
+                    <span>Project Second Brain ({memories.length} Saved)</span>
+                  </h3>
+                  <p className="text-xs text-[#8b949e] mt-0.5">
+                    Store architecture decisions and gotchas once, then paste the compact Universal LLM Primer into any chat (Claude, ChatGPT, Gemini).
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleCopy(universalPrimer, 'mcp-universal-primer')}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-mono font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto"
+                >
+                  {copiedSection === 'mcp-universal-primer' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedSection === 'mcp-universal-primer' ? 'Copied Primer!' : 'Copy Primer for Any LLM'}</span>
+                </button>
+              </div>
+
+              {onAddMemory ? (
+                <form onSubmit={handleSaveMemoryNote} className="grid grid-cols-1 md:grid-cols-4 gap-2.5 pt-2 border-t border-[#30363d]">
+                  <input
+                    type="text"
+                    value={memoryTopic}
+                    onChange={(e) => setMemoryTopic(e.target.value)}
+                    placeholder="Decision topic (e.g. Auth Middleware)"
+                    maxLength={160}
+                    required
+                    className="md:col-span-2 px-3 py-2 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs text-white placeholder-[#8b949e] focus:outline-none focus:border-cyan-500"
+                  />
+                  <select
+                    value={memoryCategory}
+                    onChange={(e) => setMemoryCategory(e.target.value as MemoryCategory)}
+                    className="px-3 py-2 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs font-mono text-[#c9d1d9] focus:outline-none focus:border-cyan-500"
+                  >
+                    <option value="architecture">architecture</option>
+                    <option value="bug_fix">bug_fix</option>
+                    <option value="convention">convention</option>
+                    <option value="env_config">env_config</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={isSavingMemory}
+                    className="px-3 py-2 rounded-lg bg-[#238636] hover:bg-[#2ea043] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isSavingMemory ? 'Saving...' : 'Save Memory'}</span>
+                  </button>
+                  <textarea
+                    value={memoryContent}
+                    onChange={(e) => setMemoryContent(e.target.value)}
+                    placeholder="Concise decision or invariant (secrets auto-scrubbed before saving)..."
+                    rows={2}
+                    maxLength={4000}
+                    required
+                    className="md:col-span-4 px-3 py-2 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs text-white placeholder-[#8b949e] focus:outline-none focus:border-cyan-500"
+                  />
+                </form>
+              ) : (
+                <p className="text-xs font-mono text-[#8b949e] pt-2 border-t border-[#30363d]">
+                  Save this repository to your dashboard to store persistent cloud memories synced across chats.
+                </p>
+              )}
+
+              {memories.length > 0 && (
+                <div className="space-y-2 pt-1 max-h-64 overflow-y-auto">
+                  {memories.map((mem) => (
+                    <div key={mem.id} className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+                            {mem.category}
+                          </span>
+                          <span className="text-xs font-semibold text-[#f0f6fc] truncate">{mem.topic}</span>
+                        </div>
+                        <p className="text-xs text-[#8b949e] break-words">{mem.content}</p>
+                      </div>
+                      {onDeleteMemory && (
+                        <button
+                          onClick={() => onDeleteMemory(mem.id)}
+                          className="p-1.5 rounded text-[#8b949e] hover:text-[#f85149] hover:bg-[#21262d] transition cursor-pointer shrink-0"
+                          title="Delete memory"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Feature Header */}
             <div>
               <h3 className="text-lg font-semibold text-[#f0f6fc]">Model Context Protocol (MCP) Server</h3>

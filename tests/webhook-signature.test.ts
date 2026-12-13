@@ -6,7 +6,8 @@ Object.assign(process.env, {
 
 import assert from 'assert';
 import crypto from 'crypto';
-import { POST, resetIdempotencyCacheForTesting } from '../src/app/api/webhooks/dodo/route';
+import { POST } from '../src/app/api/webhooks/dodo/route';
+import { resetIdempotencyCacheForTesting } from '../src/lib/payments/dodoWebhook';
 import { getUserSubscriptionDb } from '../src/lib/db';
 import { MockStore } from '../src/lib/mockStore';
 import { DODO_PRODUCTS } from '../src/lib/products';

@@ -1,6 +1,5 @@
 import { ImageResponse } from 'next/og';
 
-export const runtime = 'edge';
 export const alt = 'GitContextGen — AI Context Generator & MCP Server';
 export const size = {
   width: 1200,

@@ -17,6 +17,7 @@ const suites = [
   { name: 'Phase 9: MCP Persistent Agent Memory Engine & Mutex Referee', file: 'tests/mcp-memory-engine.test.ts' },
   { name: 'Phase 10: DeepSeek Cost-Guardrail & Anti-Abuse Engine', file: 'tests/deepseek-guardrail.test.ts' },
   { name: 'Phase 11: Pre-Launch Security Regression & Isolation', file: 'tests/security-regression.test.ts' },
+  { name: 'Phase 12: Second Brain Memory, Remote MCP & Trust Verification', file: 'tests/second-brain-and-trust.test.ts' },
 ];
 
 console.log('='.repeat(78));

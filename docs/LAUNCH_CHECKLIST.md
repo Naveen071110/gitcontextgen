@@ -53,9 +53,11 @@ Also set in **GitHub Repository Settings -> Secrets and variables -> Actions** s
 
 ## b) Supabase Setup, Migration & RLS Verification
 
-### 1. Execute RLS Lockdown Migration
-Open the **Supabase Dashboard -> SQL Editor**, paste and run the entire contents of:
-- [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql)
+### 1. Execute RLS Lockdown & Second Brain Migrations
+Open the **Supabase Dashboard -> SQL Editor**, paste and run these migrations in order:
+1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) *(Locks `cache_store`, `subscribers`, and adds `public_projects`)*
+2. [`supabase/migrations/202612130001_project_memories.sql`](../supabase/migrations/202612130001_project_memories.sql) *(Creates `public.project_memories` with owner-only RLS)*
+3. [`supabase/migrations/202612130002_user_mcp_tokens.sql`](../supabase/migrations/202612130002_user_mcp_tokens.sql) *(Creates `public.user_mcp_tokens` with owner-only RLS for SHA-256 Bearer MCP tokens)*
 
 ### 2. Verify Row Level Security (RLS) & Policies
 Run this verification query in the Supabase SQL Editor immediately after applying the migration:
@@ -159,6 +161,12 @@ curl -i -s -X POST "$APP_URL/dashboard" \
   -H "Next-Action: 0000000000000000000000000000000000000000" \
   -H "Content-Type: text/plain;charset=UTF-8" \
   -d '[]'
+
+# 8. Remote MCP unauthenticated rejection + GET discovery check
+curl -i -s "$APP_URL/api/mcp"
+curl -i -s -X POST "$APP_URL/api/mcp" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 ---

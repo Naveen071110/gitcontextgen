@@ -12,6 +12,7 @@ import { executeHandoff } from '../commands/handoff.js';
 import { executeSync } from '../commands/sync.js';
 import { executePrime } from '../commands/prime.js';
 import { executeCapture } from '../commands/capture.js';
+import { executeVerify } from '../commands/verify.js';
 process.on('uncaughtException', (err) => {
     console.error('\n❌ Uncaught Exception:', err.message);
     process.exit(1);
@@ -192,6 +193,23 @@ else {
         }
         catch (err) {
             console.error('\n❌ Memory capture failed:', err.message);
+            process.exit(1);
+        }
+    });
+    program
+        .command('verify [path]')
+        .description('Audits AI-generated diffs/workspace for secret leaks, orphaned doc paths, and rule drift')
+        .option('-a, --all', 'Scan all eligible workspace files instead of only git changes')
+        .option('--json', 'Output structured JSON report')
+        .action(async (targetPath, options) => {
+        try {
+            const report = await executeVerify(targetPath, options);
+            if (!report.passed) {
+                process.exit(1);
+            }
+        }
+        catch (err) {
+            console.error('\n❌ Verification failed:', err.message);
             process.exit(1);
         }
     });

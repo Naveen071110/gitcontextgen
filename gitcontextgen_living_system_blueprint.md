@@ -4,7 +4,7 @@
 **Target Audience**: Non-Technical Founders, Product Owners & Autonomous Coding Agents (Claude Code, Cursor, Windsurf, Manus)  
 **System Name**: GitContextGen (`repopulse-ai`)  
 **Core Purpose**: High-Fidelity Codebase Context Synthesizer & Zero-Drift Multi-Agent Memory Platform  
-**System Status**: 🟢 **Codebase Hardened (Checklist-Gated Deploy Ready)** | **11/11 Test Suites Passing** | **Zero Static Type Errors** | **Zero ESLint Errors** | **35 App Router Routes (18 Static + 17 Dynamic)**  
+**System Status**: 🟢 **Codebase Hardened & Second-Brain Enabled (Checklist-Gated Deploy Ready)** | **12/12 Test Suites Passing** | **Zero Static Type Errors** | **Zero ESLint Errors** | **36 App Router Routes (19 Static + 17 Dynamic)**  
 **Configured Deployment URL**: Controlled centrally via `NEXT_PUBLIC_APP_URL` in [src/lib/config.ts](src/lib/config.ts) (MVP target: [https://repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev))  
 **Current Release**: Pre-Launch Security, Billing-Gate & Domain Centralization Pass (`fix/prelaunch-security`, December 2026) — deployable once [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) steps are completed
 
@@ -248,7 +248,7 @@ Before writing or modifying any code, you MUST follow these 4 rules:
 1. READ `gitcontextgen_living_system_blueprint.md` in the project root to understand how the system works.
 2. EXPLAIN to me in simple, non-technical plain English what changes you plan to make and why.
 3. ADHERE STRICTLY to the Backend Freeze Protocol: You must NEVER alter protected files in `/src/app/api/analyze/`, `/src/lib/analyzer/`, `/src/lib/mcp/`, `/src/lib/github.ts`, `/src/lib/cacheStore.ts`, `/src/lib/export/excelExporter.ts`, `/src/lib/export/csvExporter.ts`, or `/mcp-server/` without my explicit written permission.
-4. VERIFY YOUR WORK: After making edits, run `npx tsc --noEmit` (confirm 0 type errors), `npm run lint` (0 errors), and `npm test` (confirm 11/11 test suites pass) before telling me the task is complete.
+4. VERIFY YOUR WORK: After making edits, run `npx tsc --noEmit` (confirm 0 type errors), `npm run lint` (0 errors), and `npm test` (confirm 12/12 test suites pass) before telling me the task is complete.
 ```
 
 ---
@@ -316,7 +316,7 @@ When adding new capabilities to GitContextGen, coding agents must follow this sa
    npx tsc --noEmit
    npm test
    ```
-   *Confirm all 11 test suites are passing before touching any code.*
+   *Confirm all 12 test suites are passing before touching any code.*
 
 2. **Step 2: Scope Changes to the Presentation Layer**
    - New UI sections go into `src/components/YourNewSection.tsx`.
@@ -331,11 +331,11 @@ When adding new capabilities to GitContextGen, coding agents must follow this sa
    # 1. Typecheck: Must produce zero errors
    npx tsc --noEmit
 
-   # 2. Lint & Test Suite: Must have 0 ESLint errors and pass 11/11 test suites (Phases 1 through 11)
+   # 2. Lint & Test Suite: Must have 0 ESLint errors and pass 12/12 test suites (Phases 1 through 12)
    npm run lint
    npm test
 
-   # 3. Production Build: Must compile all 35 Next.js App Router routes cleanly (18 static + 17 dynamic/API routes)
+   # 3. Production Build: Must compile all 36 Next.js App Router routes cleanly (19 static + 17 dynamic/API routes)
    npm run build
    npx opennextjs-cloudflare build
    ```
@@ -460,6 +460,10 @@ On branch `fix/prelaunch-security`, a pre-launch AppSec & production-readiness a
   - Added user-owned `public.user_mcp_tokens` ([supabase/schema.sql](supabase/schema.sql), [supabase/migrations/202612130002_user_mcp_tokens.sql](supabase/migrations/202612130002_user_mcp_tokens.sql)) storing only SHA-256 hashes + prefixes (`gcg_mcp_...`), managed via `listMcpTokensAction`, `createMcpTokenAction`, and `revokeMcpTokenAction` in [src/lib/actions.ts](src/lib/actions.ts) and a compact **Remote MCP Endpoint & Access Tokens** panel in [src/app/dashboard/DashboardClient.tsx](src/app/dashboard/DashboardClient.tsx).
   - Added JSON-RPC 2.0 Streamable HTTP MCP server at [src/app/api/mcp/route.ts](src/app/api/mcp/route.ts) (`GET`/`POST /api/mcp`, authenticated via Bearer `gcg_mcp_...` token or Supabase SSR cookie, rate-limited at 30 req/min) exposing `gitcontextgen_list_projects`, `gitcontextgen_get_context`, `gitcontextgen_recall`, and `gitcontextgen_remember`.
   - Added shared CLI sanitizer [mcp-server/src/sanitizer.ts](mcp-server/src/sanitizer.ts) and `gitcontextgen capture [path]` CLI command ([mcp-server/src/commands/capture.ts](mcp-server/src/commands/capture.ts)) to scrub and index recent git commits into local `.gitcontextgen/memory.db`.
+* **Phase D (AI Code Verification CLI & Phase 12 Automated Regression Suite — Complete):**
+  - Added `gitcontextgen verify [path]` CLI command ([mcp-server/src/commands/verify.ts](mcp-server/src/commands/verify.ts)) to audit AI-generated diffs/workspaces for credential leaks, broken backtick file references in `CLAUDE.md`/`AGENTS.md`, and `.cursor/rules/*.mdc` drift (`--all` and `--json` supported, non-zero exit when secrets leak).
+  - Added Phase 12 QA suite [tests/second-brain-and-trust.test.ts](tests/second-brain-and-trust.test.ts) (registered in [tests/run-all.ts](tests/run-all.ts)) verifying 16-rule secret scrubbing counts, `project_memories` multi-tenant isolation, `buildUniversalLlmPrimer`, SHA-256 Bearer auth + JSON-RPC 2.0 `POST /api/mcp` workflows + token revocation, and `prime`/`verify` CLI execution.
+  - Updated [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) with `202612130001_project_memories.sql` & `202612130002_user_mcp_tokens.sql` migrations and `/api/mcp` smoke checks.
 
 ---
 
@@ -524,15 +528,15 @@ Before running `npm run deploy`, agents must complete the following sequential g
 1. **Gate 1: Static Typecheck & ESLint**  
    Run `npx tsc --noEmit` and `npm run lint` and confirm **zero static type errors and zero ESLint errors**.
 2. **Gate 2: Automated Test Suite**  
-   Run `npm test` and verify all **11/11 test phases pass** (Phases 1 through 11, including Phase 11 security regression tests).
+   Run `npm test` and verify all **12/12 test phases pass** (Phases 1 through 12, including Phase 11 security regression and Phase 12 Second Brain & Trust tests).
 3. **Gate 3: Security & Credential Scan**  
    Confirm no uncommitted secrets or credentials exist (`npm run security:check-staged`) and verify `.next/static` / `.open-next/assets` contain zero private key/token patterns.
 4. **Gate 4: Next.js & OpenNext Production Compilation**  
-   Run `npx opennextjs-cloudflare build` (or `npm run build`) and verify clean generation across all **35 App Router routes (18 static + 17 dynamic/API)**.
+   Run `npx opennextjs-cloudflare build` (or `npm run build`) and verify clean generation across all **36 App Router routes (19 static + 17 dynamic/API)**.
 5. **Gate 5: Edge Asset Size Check**  
    Verify that single static media assets do not exceed Cloudflare's 25MB per-file upload limit (large binary assets like walkthrough videos must be served externally via GitHub raw storage or cloud buckets).
 6. **Gate 6: Live Ops Checklist ([docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md))**  
-   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase RLS migration (`supabase/migrations/202612120001_lock_cache_store.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
+   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase migrations (`202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
 
 ---
 

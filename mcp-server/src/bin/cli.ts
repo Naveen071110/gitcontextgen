@@ -12,6 +12,7 @@ import { executeDoctor } from '../commands/doctor.js';
 import { executeHandoff } from '../commands/handoff.js';
 import { executeSync } from '../commands/sync.js';
 import { executePrime } from '../commands/prime.js';
+import { executeCapture } from '../commands/capture.js';
 
 process.on('uncaughtException', (err) => {
   console.error('\n❌ Uncaught Exception:', err.message);
@@ -182,6 +183,20 @@ if (binaryName.includes('gitcontextgen-mcp') && process.argv.length <= 2) {
         await executePrime(targetPath, options);
       } catch (err: unknown) {
         console.error('\n❌ Primer generation failed:', (err as Error).message);
+        process.exit(1);
+      }
+    });
+
+  program
+    .command('capture [path]')
+    .description('Captures recent git commits (with secrets scrubbed) into .gitcontextgen/memory.db')
+    .option('-l, --limit <n>', 'Number of recent commits to capture', '10')
+    .option('--json', 'Output JSON capture summary')
+    .action(async (targetPath, options) => {
+      try {
+        await executeCapture(targetPath, options);
+      } catch (err: unknown) {
+        console.error('\n❌ Memory capture failed:', (err as Error).message);
         process.exit(1);
       }
     });

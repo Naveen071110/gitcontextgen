@@ -12,9 +12,13 @@ import {
   saveProjectAction,
   getUserProjectsAction,
   deleteProjectAction,
+  listMcpTokensAction,
+  createMcpTokenAction,
+  revokeMcpTokenAction,
 } from '@/lib/actions';
 import { GithubIcon } from '@/components/icons/Github';
-import { Project } from '@/lib/types';
+import { Project, McpAccessToken } from '@/lib/types';
+import { APP_ORIGIN } from '@/lib/config';
 import {
   Plus,
   FolderGit2,
@@ -33,6 +37,10 @@ import {
   Check,
   X,
   Sparkles,
+  KeyRound,
+  Copy,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 function sanitizeProjectForStorage(project: Project): Project {
@@ -74,6 +82,13 @@ export default function DashboardPage() {
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
+  const [showMcpPanel, setShowMcpPanel] = useState(false);
+  const [mcpTokens, setMcpTokens] = useState<McpAccessToken[]>([]);
+  const [newTokenLabel, setNewTokenLabel] = useState('');
+  const [isCreatingToken, setIsCreatingToken] = useState(false);
+  const [newlyCreatedRawToken, setNewlyCreatedRawToken] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [mcpError, setMcpError] = useState<string | null>(null);
 
   useEffect(() => {
     const init = async () => {
@@ -105,6 +120,11 @@ export default function DashboardPage() {
         const merged = Array.from(map.values());
         setProjects(merged);
         saveStoredProjects(data.user.id, merged);
+
+        const tokenRes = await listMcpTokensAction();
+        if (tokenRes.success && tokenRes.data) {
+          setMcpTokens(tokenRes.data);
+        }
       } catch (e) {
         console.warn('Auth check error:', e);
         router.push('/auth/login');
@@ -427,6 +447,164 @@ export default function DashboardPage() {
                 </li>
               ))}
             </ul>
+          )}
+        </div>
+
+        {/* Remote MCP Second Brain Access Bar */}
+        <div className="mt-6 bg-[#161b22] border border-[#30363d] rounded-lg overflow-hidden shadow-sm">
+          <button
+            type="button"
+            onClick={() => setShowMcpPanel((prev) => !prev)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-[#1c2128] transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <KeyRound className="w-4 h-4 text-[#58a6ff]" />
+              <span className="text-xs font-semibold text-[#f0f6fc]">
+                Remote MCP Endpoint &amp; Access Tokens
+              </span>
+              <span className="text-[11px] text-[#8b949e] hidden sm:inline">
+                Connect Claude Desktop, Cursor, or ChatGPT MCP to your saved repos &amp; memories
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono text-[#8b949e]">
+                {mcpTokens.length}/5 tokens
+              </span>
+              {showMcpPanel ? (
+                <ChevronUp className="w-4 h-4 text-[#8b949e]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#8b949e]" />
+              )}
+            </div>
+          </button>
+
+          {showMcpPanel && (
+            <div className="px-4 py-4 border-t border-[#30363d] bg-[#0d1117]/60 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#0d1117] border border-[#30363d] rounded-md px-3 py-2">
+                <div className="text-xs text-[#8b949e] font-mono truncate">
+                  <span className="text-[#c9d1d9] font-semibold mr-2">Endpoint:</span>
+                  {APP_ORIGIN}/api/mcp
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(`${APP_ORIGIN}/api/mcp`);
+                    setCopiedKey('endpoint');
+                    setTimeout(() => setCopiedKey(null), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[11px] text-[#c9d1d9] shrink-0 cursor-pointer transition"
+                >
+                  {copiedKey === 'endpoint' ? <Check className="w-3 h-3 text-[#3fb950]" /> : <Copy className="w-3 h-3" />}
+                  {copiedKey === 'endpoint' ? 'Copied' : 'Copy URL'}
+                </button>
+              </div>
+
+              {mcpError && (
+                <div className="text-xs text-[#f85149] bg-[#da363315] border border-[#f8514940] rounded px-3 py-2">
+                  {mcpError}
+                </div>
+              )}
+
+              {newlyCreatedRawToken && (
+                <div className="p-3 rounded-md bg-[#23863615] border border-[#23863660] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#3fb950]">
+                      Copy this token now — it won&apos;t be shown again
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNewlyCreatedRawToken(null)}
+                      className="text-[#8b949e] hover:text-[#c9d1d9] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 text-xs font-mono bg-[#0d1117] border border-[#30363d] rounded px-2.5 py-1.5 text-[#f0f6fc] select-all overflow-x-auto">
+                      {newlyCreatedRawToken}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(newlyCreatedRawToken);
+                        setCopiedKey('rawToken');
+                        setTimeout(() => setCopiedKey(null), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#238636] hover:bg-[#2ea043] text-xs text-white font-medium shrink-0 cursor-pointer transition"
+                    >
+                      {copiedKey === 'rawToken' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedKey === 'rawToken' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setIsCreatingToken(true);
+                  setMcpError(null);
+                  try {
+                    const res = await createMcpTokenAction(newTokenLabel.trim() || undefined);
+                    if (res.success && res.token && res.rawToken) {
+                      setMcpTokens((prev) => [res.token!, ...prev]);
+                      setNewlyCreatedRawToken(res.rawToken);
+                      setNewTokenLabel('');
+                    } else {
+                      setMcpError(res.error || 'Could not generate token.');
+                    }
+                  } finally {
+                    setIsCreatingToken(false);
+                  }
+                }}
+                className="flex flex-col sm:flex-row gap-2"
+              >
+                <input
+                  type="text"
+                  value={newTokenLabel}
+                  onChange={(e) => setNewTokenLabel(e.target.value)}
+                  maxLength={64}
+                  placeholder="Token label (e.g. Claude Desktop, Cursor)"
+                  className="flex-1 bg-[#0d1117] border border-[#30363d] rounded-md text-xs text-[#c9d1d9] px-3 py-1.5 placeholder:text-[#484f58] focus:outline-none focus:border-[#58a6ff]"
+                />
+                <button
+                  type="submit"
+                  disabled={isCreatingToken || mcpTokens.length >= 5}
+                  className="px-3 py-1.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-medium text-[#f0f6fc] flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isCreatingToken ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                  Generate MCP Token
+                </button>
+              </form>
+
+              {mcpTokens.length > 0 && (
+                <ul className="divide-y divide-[#30363d] border border-[#30363d] rounded-md bg-[#0d1117]">
+                  {mcpTokens.map((tok) => (
+                    <li key={tok.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-medium text-[#f0f6fc] mr-2">{tok.label}</span>
+                        <code className="text-[11px] font-mono text-[#8b949e]">{tok.token_prefix}</code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMcpError(null);
+                          const res = await revokeMcpTokenAction(tok.id);
+                          if (res.success) {
+                            setMcpTokens((prev) => prev.filter((item) => item.id !== tok.id));
+                          } else {
+                            setMcpError(res.error || 'Failed to revoke token.');
+                          }
+                        }}
+                        className="text-[#8b949e] hover:text-[#f85149] px-2 py-1 rounded hover:bg-[#1c1214] transition cursor-pointer shrink-0"
+                      >
+                        Revoke
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </div>
       </main>

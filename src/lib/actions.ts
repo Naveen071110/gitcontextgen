@@ -7,7 +7,7 @@ import { calculateReadinessScore, ExportFormat } from './readiness';
 import { isTestHarnessEnabled, changelogEnabled } from './env';
 import { APP_ORIGIN } from './config';
 import { getUpstashRedis } from './redis';
-import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs, MemoryCategory, ProjectMemory } from './types';
+import { RepositoryAnalysisResult, Project, AnalyzedCodebaseOutputs, MemoryCategory, ProjectMemory, McpAccessToken } from './types';
 import { analyzeCodebase } from './analyzer/engine';
 import { sanitizeSecrets } from './sanitizer/engine';
 import {
@@ -27,6 +27,9 @@ import {
   getProjectMemoriesDb,
   addProjectMemoryDb,
   deleteProjectMemoryDb,
+  listMcpTokensDb,
+  createMcpTokenDb,
+  revokeMcpTokenDb,
 } from './db';
 import { sendBroadcastEmail } from './resend';
 import { auditPackageVulnerabilities } from './integrations/osv';
@@ -1024,5 +1027,79 @@ export async function deleteProjectMemoryAction(
   } catch (err: unknown) {
     console.error('Error deleting project memory:', err);
     return { success: false, error: 'Failed to delete project memory.' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Personal Remote MCP Access Tokens
+// ---------------------------------------------------------------------------
+
+export async function listMcpTokensAction(): Promise<{
+  success: boolean;
+  data?: McpAccessToken[];
+  error?: string;
+}> {
+  try {
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!await checkActionRateLimit('listMcpTokens', user.id, 60, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const tokens = await listMcpTokensDb(user.id);
+    return { success: true, data: tokens };
+  } catch (err: unknown) {
+    console.error('Error listing MCP tokens:', err);
+    return { success: false, error: 'Failed to load MCP access tokens.' };
+  }
+}
+
+export async function createMcpTokenAction(
+  label?: string
+): Promise<{
+  success: boolean;
+  token?: McpAccessToken;
+  rawToken?: string;
+  error?: string;
+}> {
+  try {
+    if (label !== undefined && (typeof label !== 'string' || label.length > 64)) {
+      return { success: false, error: 'Token label must be 64 characters or fewer.' };
+    }
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!await checkActionRateLimit('createMcpToken', user.id, 10, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded. Please wait before creating another token.' };
+    }
+    const { token, rawToken } = await createMcpTokenDb(user.id, label || 'Default MCP Token');
+    return { success: true, token, rawToken };
+  } catch (err: any) {
+    const message = typeof err?.message === 'string' && err.message.includes('Maximum of 5')
+      ? err.message
+      : 'Failed to create MCP access token.';
+    return { success: false, error: message };
+  }
+}
+
+export async function revokeMcpTokenAction(
+  tokenId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    if (!isValidNonEmptyString(tokenId, MAX_ID_CHARS)) {
+      return { success: false, error: 'Invalid token ID.' };
+    }
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return { success: false, error: 'Unauthorized' };
+    if (!await checkActionRateLimit('revokeMcpToken', user.id, 20, 60_000)) {
+      return { success: false, error: 'Rate limit exceeded.' };
+    }
+    const revoked = await revokeMcpTokenDb(user.id, tokenId.trim());
+    if (!revoked) return { success: false, error: 'Token not found or access denied.' };
+    return { success: true };
+  } catch (err: unknown) {
+    console.error('Error revoking MCP token:', err);
+    return { success: false, error: 'Failed to revoke MCP access token.' };
   }
 }

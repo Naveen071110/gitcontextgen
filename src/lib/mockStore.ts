@@ -1,4 +1,4 @@
-import { Project, DocAsset, Release, Subscriber, UserSubscription, DfyOnboarding, ProjectMemory } from './types';
+import { Project, DocAsset, Release, Subscriber, UserSubscription, DfyOnboarding, ProjectMemory, McpAccessToken } from './types';
 
 // In-memory global store with globalThis persistence
 const globalObj = globalThis as unknown as {
@@ -10,6 +10,7 @@ const globalObj = globalThis as unknown as {
   __memoryDfyOnboardings?: Map<string, DfyOnboarding>;
   __memoryL2Cache?: Map<string, { data: any; timestamp: number }>;
   __memoryProjectMemories?: Map<string, ProjectMemory>;
+  __memoryMcpTokens?: Map<string, McpAccessToken & { token_hash: string }>;
 };
 
 const memoryProjects: Map<string, Project> = globalObj.__memoryProjects || (globalObj.__memoryProjects = new Map());
@@ -20,6 +21,7 @@ const memorySubscriptions: Map<string, UserSubscription> = globalObj.__memorySub
 const memoryDfyOnboardings: Map<string, DfyOnboarding> = globalObj.__memoryDfyOnboardings || (globalObj.__memoryDfyOnboardings = new Map());
 const memoryL2Cache: Map<string, { data: any; timestamp: number }> = globalObj.__memoryL2Cache || (globalObj.__memoryL2Cache = new Map());
 const memoryProjectMemories: Map<string, ProjectMemory> = globalObj.__memoryProjectMemories || (globalObj.__memoryProjectMemories = new Map());
+const memoryMcpTokens: Map<string, McpAccessToken & { token_hash: string }> = globalObj.__memoryMcpTokens || (globalObj.__memoryMcpTokens = new Map());
 
 // Seed mock project ONLY in non-production dev/test environments (never in production)
 const sampleId = 'demo-project-123';
@@ -302,6 +304,49 @@ export const MockStore = {
     memoryDfyOnboardings.clear();
     memoryL2Cache.clear();
     memoryProjectMemories.clear();
+    memoryMcpTokens.clear();
+  },
+
+  listMcpTokens(userId: string): McpAccessToken[] {
+    if (!userId) return [];
+    return Array.from(memoryMcpTokens.values())
+      .filter((t) => t.user_id === userId)
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+      .map(({ token_hash: _omit, ...safe }) => safe);
+  },
+
+  createMcpToken(
+    userId: string,
+    payload: { label: string; token_prefix: string; token_hash: string }
+  ): McpAccessToken {
+    const record: McpAccessToken & { token_hash: string } = {
+      id: 'tok_' + crypto.randomUUID().slice(0, 10),
+      user_id: userId,
+      label: payload.label,
+      token_prefix: payload.token_prefix,
+      token_hash: payload.token_hash,
+      created_at: new Date().toISOString(),
+    };
+    memoryMcpTokens.set(record.id, record);
+    const { token_hash: _omit, ...safe } = record;
+    return safe;
+  },
+
+  revokeMcpToken(userId: string, tokenId: string): boolean {
+    const existing = memoryMcpTokens.get(tokenId);
+    if (!existing || existing.user_id !== userId) return false;
+    return memoryMcpTokens.delete(tokenId);
+  },
+
+  resolveMcpToken(tokenHash: string): { user_id: string; token_id: string } | null {
+    if (!tokenHash) return null;
+    for (const entry of memoryMcpTokens.values()) {
+      if (entry.token_hash === tokenHash && entry.user_id) {
+        entry.last_used_at = new Date().toISOString();
+        return { user_id: entry.user_id, token_id: entry.id };
+      }
+    }
+    return null;
   },
 
   getMemories(userId: string, repoKey?: string): ProjectMemory[] {

@@ -14,6 +14,7 @@ import {
   RepositoryAnalysisResult,
   MemoryCategory,
   ProjectMemory,
+  McpAccessToken,
 } from './types';
 import { MockStore } from './mockStore';
 import { isTestHarnessEnabled } from './env';
@@ -44,7 +45,10 @@ function assertDevMockStoreAllowed(): void {
 const SAFE_PROJECT_LIST_COLUMNS =
   'id, user_id, repo_name, repo_url, slug, status, analysis_results, branding_color, audience_tone, created_at';
 
-export async function getUserProjects(scopedUserId?: string): Promise<Project[]> {
+export async function getUserProjects(
+  scopedUserId?: string,
+  options?: { useAdmin?: boolean }
+): Promise<Project[]> {
   if (!isSupabaseConfigured()) {
     assertDevMockStoreAllowed();
     if (!scopedUserId) return [];
@@ -52,10 +56,19 @@ export async function getUserProjects(scopedUserId?: string): Promise<Project[]>
   }
 
   try {
-    const supabase = await createClient();
-    const userRes = await supabase.auth.getUser();
-    const user = userRes.data?.user;
-    const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    let supabase;
+    let activeUserId: string | undefined;
+
+    if (options?.useAdmin && scopedUserId) {
+      supabase = createAdminClient();
+      activeUserId = scopedUserId;
+    } else {
+      supabase = await createClient();
+      const userRes = await supabase.auth.getUser();
+      const user = userRes.data?.user;
+      activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
+    }
+
     if (!activeUserId) {
       return [];
     }
@@ -819,5 +832,176 @@ export async function deleteProjectMemoryDb(scopedUserId: string, memoryId: stri
     if (err?.status === 503) throw err;
     console.warn('[Database] deleteProjectMemoryDb exception:', err?.message);
     throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Personal Remote MCP Access Tokens (SHA-256 Hashed Bearer Auth)
+// ---------------------------------------------------------------------------
+
+export async function hashMcpToken(rawToken: string): Promise<string> {
+  const bytes = new TextEncoder().encode(rawToken);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generateRawMcpToken(): { rawToken: string; tokenPrefix: string } {
+  const randomBytes = new Uint8Array(24);
+  crypto.getRandomValues(randomBytes);
+  const hex = Array.from(randomBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const rawToken = `gcg_mcp_${hex}`;
+  return {
+    rawToken,
+    tokenPrefix: rawToken.slice(0, 14) + '...',
+  };
+}
+
+export async function listMcpTokensDb(scopedUserId: string): Promise<McpAccessToken[]> {
+  if (!scopedUserId) return [];
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.listMcpTokens(scopedUserId);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('user_mcp_tokens')
+      .select('id, user_id, label, token_prefix, last_used_at, created_at')
+      .eq('user_id', scopedUserId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.warn('[Database] listMcpTokensDb error:', error.message);
+      throwServiceUnavailable('Unable to retrieve MCP access tokens.');
+    }
+    return (data as McpAccessToken[]) || [];
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] listMcpTokensDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+export async function createMcpTokenDb(
+  scopedUserId: string,
+  label: string
+): Promise<{ token: McpAccessToken; rawToken: string }> {
+  if (!scopedUserId) throwServiceUnavailable('User identity required.');
+  const existing = await listMcpTokensDb(scopedUserId);
+  if (existing.length >= 5) {
+    throw new Error('Maximum of 5 active MCP access tokens allowed per account.');
+  }
+
+  const { rawToken, tokenPrefix } = generateRawMcpToken();
+  const tokenHash = await hashMcpToken(rawToken);
+  const cleanLabel = label.trim().slice(0, 64) || 'Default MCP Token';
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    const token = MockStore.createMcpToken(scopedUserId, {
+      label: cleanLabel,
+      token_prefix: tokenPrefix,
+      token_hash: tokenHash,
+    });
+    return { token, rawToken };
+  }
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from('user_mcp_tokens')
+      .insert({
+        user_id: scopedUserId,
+        label: cleanLabel,
+        token_prefix: tokenPrefix,
+        token_hash: tokenHash,
+      })
+      .select('id, user_id, label, token_prefix, last_used_at, created_at')
+      .single();
+
+    if (!error && data) {
+      return { token: data as McpAccessToken, rawToken };
+    }
+    console.warn('[Database] createMcpTokenDb error:', error?.message);
+    throwServiceUnavailable('Failed to create MCP access token.');
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] createMcpTokenDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+export async function revokeMcpTokenDb(scopedUserId: string, tokenId: string): Promise<boolean> {
+  if (!scopedUserId || !tokenId) return false;
+
+  if (!isSupabaseConfigured()) {
+    assertDevMockStoreAllowed();
+    return MockStore.revokeMcpToken(scopedUserId, tokenId);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from('user_mcp_tokens')
+      .delete()
+      .eq('id', tokenId)
+      .eq('user_id', scopedUserId);
+
+    if (error) {
+      console.warn('[Database] revokeMcpTokenDb error:', error.message);
+      throwServiceUnavailable('Failed to revoke MCP access token.');
+    }
+    return true;
+  } catch (err: any) {
+    if (err?.status === 503) throw err;
+    console.warn('[Database] revokeMcpTokenDb exception:', err?.message);
+    throwServiceUnavailable('Database service unavailable.');
+  }
+}
+
+export async function resolveUserByMcpTokenDb(
+  rawToken: string
+): Promise<{ userId: string; tokenId: string } | null> {
+  if (!rawToken || !rawToken.startsWith('gcg_mcp_') || rawToken.length < 24 || rawToken.length > 128) {
+    return null;
+  }
+
+  const tokenHash = await hashMcpToken(rawToken);
+
+  if (!isSupabaseConfigured()) {
+    if (process.env.NODE_ENV === 'production') return null;
+    const match = MockStore.resolveMcpToken(tokenHash);
+    return match ? { userId: match.user_id, tokenId: match.token_id } : null;
+  }
+
+  try {
+    const supabase = createAdminClient();
+    const { data, error } = await supabase
+      .from('user_mcp_tokens')
+      .select('id, user_id')
+      .eq('token_hash', tokenHash)
+      .single();
+
+    if (error || !data?.user_id) {
+      return null;
+    }
+
+    // Best-effort last_used_at stamp without blocking MCP response
+    supabase
+      .from('user_mcp_tokens')
+      .update({ last_used_at: new Date().toISOString() })
+      .eq('id', data.id)
+      .then(() => {}, () => {});
+
+    return { userId: data.user_id as string, tokenId: data.id as string };
+  } catch (err: any) {
+    console.warn('[Database] resolveUserByMcpTokenDb exception:', err?.message);
+    return null;
   }
 }

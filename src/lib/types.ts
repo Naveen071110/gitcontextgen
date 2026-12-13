@@ -193,3 +193,12 @@ export interface ProjectMemory {
   updated_at?: string;
 }
 
+export interface McpAccessToken {
+  id: string;
+  user_id?: string;
+  label: string;
+  token_prefix: string;
+  last_used_at?: string;
+  created_at?: string;
+}
+

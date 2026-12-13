@@ -4,9 +4,9 @@
 **Target Audience**: Non-Technical Founders, Product Owners & Autonomous Coding Agents (Claude Code, Cursor, Windsurf, Manus)  
 **System Name**: GitContextGen (`repopulse-ai`)  
 **Core Purpose**: High-Fidelity Codebase Context Synthesizer & Zero-Drift Multi-Agent Memory Platform  
-**System Status**: 🟢 **100% Production Certified** | **10/10 Test Suites Passing** | **Zero Static Type Errors** | **34 App Router Routes (21 Static + 13 Dynamic)**  
-**Live Production URL**: [https://repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev)  
-**Current Release**: Quality & UX Hardening Certified (P0–P3 audit + December 2026 lint/UX/MCP-memory pass)
+**System Status**: 🟢 **Codebase Hardened (Checklist-Gated Deploy Ready)** | **11/11 Test Suites Passing** | **Zero Static Type Errors** | **Zero ESLint Errors** | **35 App Router Routes (18 Static + 17 Dynamic)**  
+**Configured Deployment URL**: Controlled centrally via `NEXT_PUBLIC_APP_URL` in [src/lib/config.ts](src/lib/config.ts) (MVP target: [https://repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev))  
+**Current Release**: Pre-Launch Security, Billing-Gate & Domain Centralization Pass (`fix/prelaunch-security`, December 2026) — deployable once [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) steps are completed
 
 ---
 
@@ -97,11 +97,11 @@ flowchart TD
 * **What It Does**:
   - Accepts full URLs (`https://github.com/facebook/react`) or shorthand strings (`facebook/react`).
   - Cleans off trailing slashes, `.git` extensions, and query parameters using strict regular expressions.
-  - Checks the **L1 Server RAM Cache** (< 1ms) and **L2 Disk Cache** (< 25ms) to see if this repository was analyzed recently. If so, it returns the result instantly without calling GitHub.
+  - Checks the **L1 Server RAM Cache** (< 1ms) and **L2 PostgreSQL Cache** (`cache_store` in Supabase, 12-hour TTL written strictly via `createAdminClient()`) to see if this repository was analyzed recently. If so, it returns the result instantly without calling GitHub.
   - Activates a **double-ended timeout guard**: 45 seconds on your browser and 35 seconds on the server. If GitHub's servers hang, GitContextGen cuts the connection safely.
-* **Input**: User-provided GitHub URL string.
+* **Input**: User-provided GitHub URL string (validated against strict GitHub owner/repo regexes in `src/lib/github.ts` blocking `.` / `..` / path traversal).
 * **Output**: Validated `{ owner, repo, defaultBranch }` object or a cached analysis snapshot.
-* **What Happens If This Breaks?**: If the URL does not exist or the repository is private, GitContextGen displays a polite, actionable recovery card prompting the user to check the spelling or sign in with GitHub.
+* **What Happens If This Breaks?**: If the URL does not exist or the repository is private, GitContextGen displays a polite, actionable recovery card noting that private repositories aren't supported yet or prompting the user to check the repository URL spelling.
 
 ---
 
@@ -174,7 +174,7 @@ flowchart TD
   - **5-State Clear Freshness Badge & Snapshot Switcher**: Replaces ambiguous indicators with truthful states: `🟢 HEAD Snapshot Verified` (first run baseline), `🟢 Zero Drift Detected` (re-analyzed identical match), `⚠️ Context Drift Detected (X Changes)` (file inventory or rule line changes), `⚠️ Orphaned Ref Detected (X)` (rule references absent from known file tree), and `⚪ Freshness Unknown`. Allows 1-click switching between `Viewing: Latest Analysis` and `Viewing: Prior Baseline` with an amber historical state banner.
   - **Snapshot Comparison & Drift Audit Modal**: Side-by-side delta engine contrasting `previousResult` against latest `result` with inventory additions/removals, rule line and character differences, vulnerability deltas, and explicit disclosure of uncomparable data (raw blob hashing and >300 AST node ceiling).
   - **Truthful Loading Telemetry**: `TerminalLoader` eliminates fake percentage bars in favor of honest in-flight stage telemetry, an active streaming indicator, live elapsed timer (`Elapsed: Xs / 45s`), and a 1-click cancel button.
-  - **Categorized Error Recovery Cards**: Distinguishes invalid URLs, private repo 404s (with 1-click GitHub OAuth button), 403/429 rate limits, 45s timeouts, and network failures with plain-English recovery advice and 1-click retry.
+  - **Categorized Error Recovery Cards**: Distinguishes invalid URLs, private/missing repo 404s (`"Private repositories aren't supported yet"`), 403/429 rate limits, 45s timeouts, and network failures with plain-English recovery advice and 1-click retry.
   - **Instant Cache Indication & Re-Analyze Workflow**: Subtly indicates when results are loaded from local cache with age indicator and 1-click force re-sync with spinning re-analysis state (without claiming false automated background monitoring).
   - **Decoupled Edge SSR Bundle Architecture (`exceljs` Dynamic Loading)**: To ensure 100% compatibility with the Cloudflare Workers edge runtime where native Node.js streams and file APIs are restricted, `src/lib/export/excelExporter.ts` is dynamically imported client-side only when an export is triggered (`const { exportExecutiveExcelWorkbook } = await import('@/lib/export/excelExporter')`). The edge worker SSR bundle (`.open-next/worker.js`) remains lean, fast, and free of heavy spreadsheet engine bloat while client machines handle workbook formatting and downloads in-browser.
   - Generates a **5-Tab Executive Excel Workbook (`.xlsx`)** with:
@@ -248,7 +248,7 @@ Before writing or modifying any code, you MUST follow these 4 rules:
 1. READ `gitcontextgen_living_system_blueprint.md` in the project root to understand how the system works.
 2. EXPLAIN to me in simple, non-technical plain English what changes you plan to make and why.
 3. ADHERE STRICTLY to the Backend Freeze Protocol: You must NEVER alter protected files in `/src/app/api/analyze/`, `/src/lib/analyzer/`, `/src/lib/mcp/`, `/src/lib/github.ts`, `/src/lib/cacheStore.ts`, `/src/lib/export/excelExporter.ts`, `/src/lib/export/csvExporter.ts`, or `/mcp-server/` without my explicit written permission.
-4. VERIFY YOUR WORK: After making edits, run `npx tsc --noEmit` (confirm 0 type errors) and `npm test` (confirm 10/10 test suites pass) before telling me the task is complete.
+4. VERIFY YOUR WORK: After making edits, run `npx tsc --noEmit` (confirm 0 type errors), `npm run lint` (0 errors), and `npm test` (confirm 11/11 test suites pass) before telling me the task is complete.
 ```
 
 ---
@@ -259,13 +259,16 @@ The following files represent the **core engine and safety vault** of GitContext
 
 > [!CAUTION]
 > **PROTECTED SYSTEM ZONE (DO NOT MODIFY WITHOUT EXPLICIT SIGN-OFF):**
-> 1. `src/app/api/analyze/route.ts` *(Core 35s timeout, rate limiter, and L1/L2 cache router)*
-> 2. `src/lib/github.ts` *(GitHub API gateway, 500KB ReDoS ceiling, and 7-secret redaction vault)*
+> 1. `src/app/api/analyze/route.ts` *(Core 35s timeout, rate limiter, server-side tier resolution, owner/repo validation, and L1/L2 cache router)*
+> 2. `src/lib/github.ts` *(GitHub API gateway, strict owner/repo regex + `encodeURIComponent`, 500KB ReDoS ceiling, and 7-secret redaction vault)*
 > 3. `src/lib/analyzer/engine.ts` *(Archetype classification engine and rule synthesizer)*
 > 4. `src/lib/cacheStore.ts` *(L1 RAM cache and L2 SHA-256 disk cache persistence)*
 > 5. `src/lib/export/excelExporter.ts` *(5-tab ExcelJS generator with balanced 2x3 KPI grid)*
 > 6. `src/lib/export/csvExporter.ts` *(RFC 4180 formula-injection protection and CSV generator)*
 > 7. `mcp-server/src/index.ts` *(JSON-RPC 2.0 stdio server and 11 MCP tool contracts)*
+> 8. `src/lib/env.ts` & `src/lib/config.ts` *(Fail-closed feature gates `isTestHarnessEnabled()`, `paymentsEnabled()`, `changelogEnabled()` and centralized `APP_URL`/`APP_ORIGIN`/`APP_HOST`/`SUPPORT_EMAIL`)*
+>
+> *Scoped Exception Note (December 2026):* During the pre-launch security pass (`fix/prelaunch-security`), `src/app/api/analyze/route.ts`, `src/lib/github.ts`, `src/lib/db.ts`, `src/lib/actions.ts`, `src/lib/ai-engine.ts`, and `src/lib/deepseek.ts` were modified under explicit Phase 2 authorization and re-frozen once verified. `src/lib/analyzer/engine.ts`, `src/lib/cacheStore.ts`, `excelExporter.ts`, `csvExporter.ts`, and `mcp-server/src/index.ts` remained untouched.
 
 If an agent needs to add a feature (e.g. a new landing page section or a new dashboard button), they must make those changes in the **Presentation Layer** (`src/components/` or `src/app/`) without touching the protected backend engine.
 
@@ -313,7 +316,7 @@ When adding new capabilities to GitContextGen, coding agents must follow this sa
    npx tsc --noEmit
    npm test
    ```
-   *Confirm all 10 test suites are passing before touching any code.*
+   *Confirm all 11 test suites are passing before touching any code.*
 
 2. **Step 2: Scope Changes to the Presentation Layer**
    - New UI sections go into `src/components/YourNewSection.tsx`.
@@ -328,11 +331,13 @@ When adding new capabilities to GitContextGen, coding agents must follow this sa
    # 1. Typecheck: Must produce zero errors
    npx tsc --noEmit
 
-   # 2. Test Suite: Must pass 10/10 test suites (Phases 1 through 10)
+   # 2. Lint & Test Suite: Must have 0 ESLint errors and pass 11/11 test suites (Phases 1 through 11)
+   npm run lint
    npm test
 
-   # 3. Production Build: Must compile all 34 Next.js App Router routes cleanly (21 static + 13 dynamic/API routes)
+   # 3. Production Build: Must compile all 35 Next.js App Router routes cleanly (18 static + 17 dynamic/API routes)
    npm run build
+   npx opennextjs-cloudflare build
    ```
 
 5. **Step 5: Summarize Changes in Plain English**
@@ -419,6 +424,30 @@ In December 2026, a full verification + hardening pass was executed. All gates r
 
 ---
 
+### 4.7 Pre-Launch Security, Billing-Gate & Domain Centralization Pass (December 2026)
+
+On branch `fix/prelaunch-security`, a pre-launch AppSec & production-readiness audit remediation was executed across small single-issue commits (verified after every commit with `tsc`, `eslint`, `npm test`, and `next build` / `opennextjs-cloudflare build`):
+
+1. **Centralized Config & Fail-Closed Gates (`Step 0A`, `Step 0B`, `H-02`):**
+   - `src/lib/env.ts`: Added `isTestHarnessEnabled()` (requires BOTH `NODE_ENV` = `test` | `development` AND `ALLOW_TEST_HEADERS === 'true'`), `paymentsEnabled()` (`PAYMENTS_ENABLED === 'true'`), and `changelogEnabled()` (`CHANGELOG_ENABLED === 'true'`). Replaced all fail-open `isDevOrTest` checks and removed mock webhook signatures (`valid_mock_sig_*`).
+   - `src/lib/config.ts`: Centralized `APP_URL`, `APP_ORIGIN`, `APP_HOST` strictly from `NEXT_PUBLIC_APP_URL` (throws in production builds if missing or non-HTTPS; defaults to `http://localhost:3000` in dev) plus `SUPPORT_EMAIL` from `NEXT_PUBLIC_SUPPORT_EMAIL`. Replaced hardcoded `gitcontextgen.com` and `workers.dev` fallbacks across metadata pages, `robots.ts`, `sitemap.ts`, `layout.tsx`, `auth/callback`, `middleware.ts`, `lib/mcp/server.ts`, `lib/payments/dodo.ts`, and replaced `public/llms.txt` with dynamic `src/app/llms.txt/route.ts`. Updated footer portfolio link to `https://naveensingh.guru` and switched `src/lib/resend.ts` to `EMAIL_FROM` (gracefully disabled when unconfigured).
+2. **Multi-Tenant Data & Supabase RLS Isolation (`C-01`, `C-02`, `Stage 2.3`):**
+   - `supabase/schema.sql` & `supabase/migrations/202612120001_lock_cache_store.sql`: Removed permissive public write/update/read policies and revoked direct grants on `public.cache_store` from `anon`/`authenticated` (writes go strictly through `createAdminClient()`), removed `WITH CHECK (true)` on `subscribers`, removed broad public `SELECT` policies on `projects`/`doc_assets`/`releases`, and added `public.public_projects` safe view.
+   - `src/lib/db.ts` & `src/lib/mockStore.ts`: Eliminated `MockStore` reads/writes whenever `isSupabaseConfigured()` is `true` and blocked `MockStore` completely in `NODE_ENV === 'production'` (returning clean HTTP `503` on outages). Scoped dev/test `MockStore` queries by `userId`. Omitted `webhook_secret` from `getUserProjects` column selection and stripped `webhook_secret` before caching project summaries to `localStorage` in `DashboardClient.tsx`.
+3. **MVP Payments & Deferred Changelog Gating (`C-03`, `H-03`, `H-06`):**
+   - Gated `/api/checkout`, `/api/customer-portal`, `/api/webhooks/dodo`, `/api/verify-license`, and `/dashboard/agency` behind `paymentsEnabled()` (`503` / `notFound()`). Removed live purchase buttons in `PricingSection.tsx` (`Coming Soon`), removed mock checkout success toasts, set `DEV_BYPASS_LIMITS = false` with `FREE` tier default (`1` repo limit) in `src/lib/entitlements.ts`, and scrubbed secrets from local `.env.production`.
+   - Gated `/api/webhook/github` (`404`), `/p/[slug]` (`notFound()` via server wrapper), and release/subscriber server actions behind `changelogEnabled()`, and removed `/p/gitcontextgen-demo` from `sitemap.ts`.
+   - Upgraded `src/middleware.ts` to verify Supabase SSR sessions (`supabase.auth.getUser()`) on `/dashboard*` and `/api/projects*` instead of trusting `sb-` cookies or `Bearer` headers, paired with `getUser()` server-component gates in `/dashboard` and `/dashboard/[id]`.
+4. **Server Actions, AI SDK Isolation, GitHub Scope & Input/Redirect Security (`C-04`, `H-04`, `H-05`, `H-07`, `H-01`):**
+   - Split client-safe `src/lib/readiness.ts` out of `src/lib/ai-engine.ts`, removed `'use server'` from `src/lib/db.ts`, removed `dangerouslyAllowBrowser` in `src/lib/deepseek.ts` (`timeout: 15000`, `maxRetries: 1`), and hardened all 13 server actions in `src/lib/actions.ts` (server-side auth/tier/IP resolution, input caps, Upstash-aware rate limits, deterministic `$0` local synthesis in `switchExportFormatAction`). Verified `.next/static` and `.open-next/assets` built bundles contain zero `sk-*`, `service_role`, `ghp_*`, `dodo_*`, or `dangerouslyAllowBrowser` leaks (only 1 public `anon` JWT in `chunks`).
+   - Narrowed GitHub OAuth login/signup scopes to `read:user`, removed client `session.provider_token` reading/forwarding, switched public repo fetches strictly to server `GITHUB_TOKEN`, handled `403`/`429` rate limits, and added strict GitHub owner/repo regex validation + `encodeURIComponent` + `sanitizeRedirectPath` + `APP_ORIGIN`-pinned redirects (ignoring `Host` / `x-forwarded-host`, adding pinned `pako@1.0.11`).
+   - Removed hardcoded Supabase URL, anon JWT, and domain fallbacks from `.github/workflows/keep-supabase-alive.yml` and `.github/workflows/ci-cd.yml`.
+5. **Runtime Hardening, Rate Limiting, Timeouts, Legal & Tests (`Stage 2.1–2.8`, `Phase 11`):**
+   - Removed `'unsafe-eval'` in production CSP and narrowed `img-src` in `next.config.ts`; sanitized API/error-boundary error responses with correlation `requestId`s; added `AbortSignal.timeout` bounds on Turnstile, MCP verify-license, DeepSeek SDK calls, and Supabase SSR/admin fetches; removed fabricated `aggregateRating` JSON-LD and fixed `/opengraph-image` links; updated `/privacy` & `/terms` to reflect 12h DB cache retention, persisted workspaces, `read:user` scope, and third-party processors; pinned exact versions of security-relevant packages in `package.json`; routed rate limits and webhook idempotency through shared Upstash Redis client (`src/lib/redis.ts`) with a production missing-Redis warning.
+   - Added [tests/security-regression.test.ts](tests/security-regression.test.ts) (Phase 11) and operational rollout guide [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md).
+
+---
+
 ## Section 5: Team Readiness & Collaboration Architecture Requirements
 
 To prepare GitContextGen for multi-seat engineering teams and enterprise environments without violating the **Backend Freeze Protocol**, the following architectural specifications define the exact backend and infrastructure requirements for future collaboration capabilities:
@@ -463,30 +492,32 @@ GitContextGen is built for global edge execution using the OpenNext Cloudflare a
 
 | Parameter | Production Value | Architectural Notes |
 | :--- | :--- | :--- |
-| **Edge Adapter** | `@opennextjs/cloudflare` v1.20.2 | Bridges Next.js 16 App Router to Cloudflare `workerd`. |
+| **Edge Adapter** | `@opennextjs/cloudflare` `1.20.2` (pinned) | Bridges Next.js 16 App Router (`next@16.2.12`) to Cloudflare `workerd`. |
 | **Worker Script** | `.open-next/worker.js` | Edge SSR execution entrypoint with streaming support. |
 | **Static Assets** | `.open-next/assets` (`env.ASSETS`) | Zero-latency edge asset delivery bypassing worker execution for static files. |
 | **Compatibility Date** | `2026-07-29` | Strict Cloudflare Workers runtime API baseline. |
 | **Compatibility Flags** | `["nodejs_compat"]` | Provides lightweight Node.js standard library polyfills at the edge. |
 | **Deployment Command** | `npm run deploy` | Executes `opennextjs-cloudflare build && wrangler deploy`. |
 | **Preview Command** | `npm run preview` | Local simulation via `opennextjs-cloudflare build && wrangler dev`. |
-| **Live Production Host** | `https://repopulse-ai.singhnaveen360.workers.dev` | Production Cloudflare Workers custom subdomain. |
-| **Edge Startup Latency** | **28 ms** (benchmarked) | Sub-30ms cold-start latency across global edge PoPs. |
+| **Configured Origin** | `APP_URL` / `APP_ORIGIN` (`NEXT_PUBLIC_APP_URL`) | Single centralized domain config in `src/lib/config.ts` (`wrangler.jsonc` default: `https://repopulse-ai.singhnaveen360.workers.dev`). |
+| **Feature Flags (MVP Safe)** | `PAYMENTS_ENABLED=false`, `CHANGELOG_ENABLED=false` | Billing routes/UI (`/dashboard/agency`, `/api/checkout`, etc.) and webhooks (`/api/webhook/github`, `/p/[slug]`) fail closed until explicitly enabled. |
 
 ### 6.2 Pre-Deployment Checklist for Coding Agents
 
 Before running `npm run deploy`, agents must complete the following sequential gates:
 
-1. **Gate 1: Static Typecheck**  
-   Run `npx tsc --noEmit` and confirm **zero static type errors**.
+1. **Gate 1: Static Typecheck & ESLint**  
+   Run `npx tsc --noEmit` and `npm run lint` and confirm **zero static type errors and zero ESLint errors**.
 2. **Gate 2: Automated Test Suite**  
-   Run `npm test` and verify all **10/10 test phases pass** (Phases 1 through 10).
+   Run `npm test` and verify all **11/11 test phases pass** (Phases 1 through 11, including Phase 11 security regression tests).
 3. **Gate 3: Security & Credential Scan**  
-   Confirm no uncommitted secrets or credentials exist (`npm run security:check-staged`).
-4. **Gate 4: Next.js Production Compilation**  
-   Run `npm run build` and verify clean generation across all 34 App Router routes (21 static + 13 dynamic/API).
+   Confirm no uncommitted secrets or credentials exist (`npm run security:check-staged`) and verify `.next/static` / `.open-next/assets` contain zero private key/token patterns.
+4. **Gate 4: Next.js & OpenNext Production Compilation**  
+   Run `npx opennextjs-cloudflare build` (or `npm run build`) and verify clean generation across all **35 App Router routes (18 static + 17 dynamic/API)**.
 5. **Gate 5: Edge Asset Size Check**  
    Verify that single static media assets do not exceed Cloudflare's 25MB per-file upload limit (large binary assets like walkthrough videos must be served externally via GitHub raw storage or cloud buckets).
+6. **Gate 6: Live Ops Checklist ([docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md))**  
+   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase RLS migration (`supabase/migrations/202612120001_lock_cache_store.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
 
 ---
 

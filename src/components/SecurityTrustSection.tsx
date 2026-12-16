@@ -4,33 +4,33 @@ export default function SecurityTrustSection() {
   const securityPillars = [
     {
       icon: <Lock className="w-5 h-5 text-emerald-400" />,
-      title: 'In-Memory Edge Processing',
-      description: 'Repository file trees and manifests are parsed strictly in-memory during edge execution. Code is never written to disk.',
+      title: 'Transient Repo Tree & Manifest Parsing',
+      description: 'Public file trees and manifests are parsed on demand at the edge without cloning full source archives to persistent disk.',
     },
     {
       icon: <EyeOff className="w-5 h-5 text-cyan-400" />,
-      title: 'Zero Permanent Storage',
-      description: 'Your source code is never saved to a database or used to train public AI models. Only approved markdown outputs remain in your repo.',
+      title: '12-Hour Sanitized Cache & Explicit Saves',
+      description: 'Redacted analysis summaries cache for 12 hours (`cache_store`). Account workspaces are saved only when you click Save, and are never used to train models.',
     },
     {
       icon: <ShieldCheck className="w-5 h-5 text-indigo-400" />,
       title: 'Secret & .env Sanitization',
-      description: 'Automatic regex scanning strips API keys, credentials, .env tokens, and protected paths before generating context instructions.',
+      description: 'Automated regex scanning strips 12+ classes of API keys, tokens, private keys, and `.env` assignments before AI synthesis or persistence.',
     },
     {
       icon: <AlertTriangle className="w-5 h-5 text-amber-400" />,
       title: 'Google OSV.dev CVE Boundary Audits',
-      description: 'Every parsed package is audited in real-time against Google’s open vulnerability database (OSV.dev) to establish hard safety boundaries.',
+      description: 'Parsed manifests are audited against Google’s open vulnerability database (OSV.dev) to flag known dependency risks.',
     },
     {
       icon: <Scale className="w-5 h-5 text-purple-400" />,
       title: 'SPDX License Compliance Guardrails',
-      description: 'Automatically detects open-source licenses (MIT, Apache-2.0, GPL-3.0, AGPL) and enforces strict copyright & distribution guardrails.',
+      description: 'Detects repository SPDX licenses (MIT, Apache-2.0, GPL-3.0, AGPL) and notes distribution guardrails in your context rules.',
     },
     {
       icon: <FileText className="w-5 h-5 text-teal-400" />,
-      title: 'Git-Native Review & Control',
-      description: 'GitContextGen is read-only by default. Proposed context updates are submitted via Pull Requests for your team to review.',
+      title: 'Read-Only Public GitHub Access',
+      description: 'OAuth sign-in requests minimal `read:user` identity only. Export generated rules or write them locally via CLI so you stay in full control.',
     },
   ];
 

@@ -40,10 +40,18 @@ export function saveCliConfig(config: CliConfig): void {
   fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
 }
 
+export interface LicenseVerifyResult {
+  valid: boolean;
+  plan?: string;
+  error?: string;
+  serviceUnavailable?: boolean;
+  transientError?: boolean;
+}
+
 export async function verifyLicenseKey(
   licenseKey: string,
   apiBaseUrl?: string
-): Promise<{ valid: boolean; plan?: string; error?: string }> {
+): Promise<LicenseVerifyResult> {
   const baseUrl =
     apiBaseUrl ||
     process.env.GITCONTEXTGEN_URL ||
@@ -56,19 +64,39 @@ export async function verifyLicenseKey(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ licenseKey }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {
-      const data = (await res.json()) as any;
+      const data = (await res.json()) as { valid?: boolean; plan?: string; error?: string };
       if (data.valid) {
         return { valid: true, plan: data.plan || 'PRO' };
       }
       return { valid: false, error: data.error || 'License is invalid or expired.' };
-    } else {
-      const data = (await res.json().catch(() => ({}))) as any;
-      return { valid: false, error: data.error || `HTTP ${res.status}: License verification failed` };
     }
-  } catch (err: any) {
+
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    // When server-side billing is intentionally disabled for MVP beta (HTTP 503), allow free local MCP operation
+    if (res.status === 503) {
+      return {
+        valid: true,
+        plan: 'FREE_BETA',
+        serviceUnavailable: true,
+        error: data.error || 'Billing is currently disabled on the server.',
+      };
+    }
+
+    // Preserve local sessions on temporary 5xx/429 outages rather than crashing the MCP transport
+    if (res.status >= 500 || res.status === 429) {
+      return {
+        valid: false,
+        transientError: true,
+        error: data.error || `HTTP ${res.status}: Temporary license server outage`,
+      };
+    }
+
+    return { valid: false, error: data.error || `HTTP ${res.status}: License verification failed` };
+  } catch (err: unknown) {
     if (
       licenseKey.startsWith('test_') ||
       licenseKey.startsWith('dodo_test_') ||
@@ -77,6 +105,11 @@ export async function verifyLicenseKey(
     ) {
       return { valid: true, plan: 'PRO' };
     }
-    return { valid: false, error: `Network error contacting license server: ${err.message}` };
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      valid: false,
+      transientError: true,
+      error: `Network error contacting license server: ${message}`,
+    };
   }
 }

@@ -58,6 +58,7 @@ Open the **Supabase Dashboard -> SQL Editor**, paste and run these migrations in
 1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) *(Locks `cache_store`, `subscribers`, and adds `public_projects`)*
 2. [`supabase/migrations/202612130001_project_memories.sql`](../supabase/migrations/202612130001_project_memories.sql) *(Creates `public.project_memories` with owner-only RLS)*
 3. [`supabase/migrations/202612130002_user_mcp_tokens.sql`](../supabase/migrations/202612130002_user_mcp_tokens.sql) *(Creates `public.user_mcp_tokens` with owner-only RLS for SHA-256 Bearer MCP tokens)*
+4. [`supabase/migrations/202612160001_secure_public_projects_view.sql`](../supabase/migrations/202612160001_secure_public_projects_view.sql) *(Rebuilds `public.public_projects` with `security_invoker = true` and revokes `anon` enumeration)*
 
 ### 2. Verify Row Level Security (RLS) & Policies
 Run this verification query in the Supabase SQL Editor immediately after applying the migration:
@@ -75,13 +76,19 @@ FROM pg_policies
 WHERE schemaname = 'public'
 ORDER BY tablename, policyname;
 
--- 3. Confirm anon and authenticated have NO table grants on cache_store or subscriber writes
+-- 3. Confirm anon and authenticated have NO unauthorized grants on cache_store, subscribers, or public_projects
 SELECT grantee, table_name, privilege_type
 FROM information_schema.role_table_grants
 WHERE table_schema = 'public'
-  AND table_name IN ('cache_store', 'subscribers', 'projects')
+  AND table_name IN ('cache_store', 'subscribers', 'projects', 'public_projects')
   AND grantee IN ('anon', 'authenticated')
 ORDER BY table_name, grantee, privilege_type;
+
+-- 4. Confirm public_projects enforces security_invoker = true
+SELECT c.relname, c.reloptions
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relname = 'public_projects';
 ```
 
 ### 3. Auth URL Configuration & GitHub Provider
@@ -167,11 +174,46 @@ curl -i -s "$APP_URL/api/mcp"
 curl -i -s -X POST "$APP_URL/api/mcp" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+
+# 9. Verify public_projects cannot be enumerated via Supabase anon key -> Expect HTTP 401/403 or []
+curl -i -s "$SUPABASE_URL/rest/v1/public_projects?select=*" \
+  -H "apikey: $SUPABASE_ANON_KEY" \
+  -H "Authorization: Bearer $SUPABASE_ANON_KEY"
+
+# 10. Verify legal routes & OpenGraph image on live domain -> Expect HTTP 200
+curl -I -s "$APP_URL/privacy"
+curl -I -s "$APP_URL/terms"
+curl -I -s "$APP_URL/opengraph-image"
 ```
 
 ---
 
-## f) Deferred Items & Rationale
+## f) Deployment & Rollback Procedure
+
+### Controlled Beta Deployment Steps (In Order)
+1. Merge `fix/prelaunch-security` into `main` only after confirming clean local tests and build (`git switch main && git merge --ff-only fix/prelaunch-security`).
+2. Execute the 4 Supabase SQL migrations in **Supabase SQL Editor** (Section b.1) and run the 4 verification queries (Section b.2).
+3. Bind all required secrets via `wrangler secret put <NAME>` (Section a.1) and confirm build/runtime vars in Cloudflare (`NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `PAYMENTS_ENABLED=false`, `CHANGELOG_ENABLED=false`).
+4. Build and deploy:
+   ```bash
+   cd mcp-server && npm run build && cd ..
+   npx tsc --noEmit && npm run lint && npm test
+   npm run deploy
+   ```
+5. Execute all 10 smoke checks in Section (e), plus 1 authenticated GitHub login -> save repo -> `/dashboard/[id]` open -> `/api/mcp` Bearer call.
+
+### Emergency Rollback Procedure
+- **Cloudflare Worker Rollback (Instant):**
+  ```bash
+  npx wrangler deployments list
+  npx wrangler rollback <PREVIOUS_DEPLOYMENT_ID>
+  ```
+- **Git Revert:** Revert the deployment commit on `main` (`git revert <commit>`) or check out the previous tag; avoid `git push --force`.
+- **Database Rollback:** `project_memories`, `user_mcp_tokens`, and `public_projects` (`security_invoker`) migrations are additive/idempotent and backward-compatible with older read paths without deleting data; do not drop user tables during rollback.
+
+---
+
+## g) Deferred Items & Rationale
 
 1. **GitHub Push Webhook (`/api/webhook/github`) & Public Changelog (`/p/[slug]`):**
    - Gated off (`CHANGELOG_ENABLED=false`) -> webhook returns `404`, `/p/[slug]` returns `notFound()`, release/subscriber actions return disabled.
@@ -186,4 +228,4 @@ curl -i -s -X POST "$APP_URL/api/mcp" \
 5. **Published CLI / MCP Server Package (`mcp-server/`):**
    - Added `GITCONTEXTGEN_URL` env override in `mcp-server/src/utils/config.ts` while preserving the published `https://gitcontextgen.com` default so existing CLI installs do not break before custom domain launch. Re-publish `@gitcontextgen/core` after domain cutover if desired.
 6. **Dependency Advisories (`npm audit --omit=dev`):**
-   - Production dependency audit reported 19 advisories (1 low, 7 moderate, 10 high, 1 critical — including `next` advisories targeting Image Optimization / `use cache` / Windows server, `dompurify`, `zod`, and `exceljs` transitives). Security-relevant packages are pinned to exact versions matching `@opennextjs/cloudflare@1.20.2`; evaluate upgrading `next` (>=16.4.5+) together with `@opennextjs/cloudflare` (>=1.21.0+) in a dedicated post-launch PR.
+   - Production dependency audit reported 20 advisories (1 low, 8 moderate, 10 high, 1 critical — including `next` advisories targeting Image Optimization / `use cache` / Windows server, `dompurify`, `zod`, and `exceljs` transitives). Security-relevant packages are pinned to exact versions matching `@opennextjs/cloudflare@1.20.2`; evaluate upgrading `next` (>=16.5.2+) together with `@opennextjs/cloudflare` cleanly in a dedicated post-launch PR.

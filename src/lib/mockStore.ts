@@ -48,7 +48,7 @@ if (process.env.NODE_ENV !== 'production' && !memoryProjects.has(sampleId)) {
 ## Project Overview
 **GitContextGen** is a production-ready Next.js 16 App Router application for AI repository context generation, Mermaid.js architecture visualization, and release automation.
 
-- **Stack**: Next.js 16, Tailwind CSS v4, Lucide React, Supabase PostgreSQL, Sonnet 5 / Claude Code, Resend API.
+- **Stack**: Next.js 16, Tailwind CSS v4, Lucide React, Supabase PostgreSQL, Claude Code, Resend API.
 - **Goal**: Help developers maintain CLAUDE.md & AGENT_README.md context files and automate release note emails upon GitHub push events.
 
 ---

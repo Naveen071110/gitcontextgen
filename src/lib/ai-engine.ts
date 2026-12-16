@@ -550,7 +550,7 @@ For extensive autonomous workflows, organize subagent context into modular files
     └── state-management.md   # State lifecycle & synchronization flows
 \`\`\``
     : `## 👥 6. Multi-Agent Delegation Blueprint
-- **Single Master Dossier Mode**: This repository is lightweight and self-contained. All AI agents (Sonnet 5, Opus 5, Claude Code, Cursor, Windsurf) should reference this single master \`AGENT_README.md\` file.
+- **Single Master Dossier Mode**: This repository is lightweight and self-contained. All AI agents (Claude Code, Cursor, Windsurf, Copilot) should reference this single master \`AGENT_README.md\` file.
 - **Agent Coordination Rule**: When delegating tasks across multiple subagents, partition work strictly by directory boundaries:
   - Frontend edits: \`/src/components\`, \`/src/app\`
   - Backend & utility edits: \`/src/lib\`, \`/src/app/api\`
@@ -559,7 +559,7 @@ For extensive autonomous workflows, organize subagent context into modular files
   return `# 🤖 AGENT_README.md — ${repoBaseName} AI Intelligence Dossier
 
 > **Generated Automatically by**: GitContextGen Knowledge Engine
-> **Target Audience**: Autonomous AI Coding Agents, Multi-Agent Swarms & LLM Assistants (Sonnet 5, Opus 5, Claude Code, Cursor, Windsurf, Copilot)
+> **Target Audience**: Autonomous AI Coding Agents, Multi-Agent Swarms & LLM Assistants (Claude Code, Cursor, Windsurf, Copilot)
 > **Standard**: Universal Codebase AI Agent Specification
 > **Repository**: \`${repoName}\`
 > **Mode**: ${isLargeRepo ? 'Modular Multi-Agent Architecture' : 'Unified Master Dossier'}
@@ -731,9 +731,9 @@ ${manifestContent ? `### Package Manifest Summary\n\`\`\`json\n${manifestContent
 
 ## 5. Multi-Agent AI Prompting Guidelines (${format.toUpperCase()})
 
-- **Target AI Agent**: Sonnet 5 / Opus 5 / Fable / Claude Code / Cursor / Copilot / Replit / Windsurf.
+- **Target AI Agent**: Claude Code / Cursor / Copilot / Replit / Windsurf.
 - **Context Injection Rule**: Always review this \`${fileName}\` specification before starting any feature implementation or bug fix in \`${repoName}\`.
-- **Context Drift Sync**: Submit changes to this context specification via GitHub Pull Request when new build scripts or major route handlers are added.
+- **Context Drift Sync**: Run \`gitcontextgen verify\` or re-analyze in the GitContextGen workspace whenever new build scripts or major route handlers are added.
 
 ---
 

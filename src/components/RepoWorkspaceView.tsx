@@ -256,7 +256,12 @@ export function parseFileTreePaths(fileTreeSummary: string): ParsedFileTreeInfo 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
-    if (line.toLowerCase().includes('truncated') || line.toLowerCase().includes('300 files') || line.toLowerCase().includes('ast ceiling')) {
+    if (
+      line.toLowerCase().includes('truncated') ||
+      line.toLowerCase().includes('300 files') ||
+      line.toLowerCase().includes('ast ceiling') ||
+      /\.\.\.\s*and\s+\d+\s+more\s+files/i.test(line)
+    ) {
       isTruncated = true;
       continue;
     }

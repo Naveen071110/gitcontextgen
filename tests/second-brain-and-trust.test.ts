@@ -19,11 +19,18 @@ import {
   listMcpTokensDb,
   revokeMcpTokenDb,
   resolveUserByMcpTokenDb,
+  createProject,
+  getProjectById,
 } from '../src/lib/db';
 import { MockStore } from '../src/lib/mockStore';
 import { POST as mcpPost, GET as mcpGet } from '../src/app/api/mcp/route';
+import { POST as projectsPost } from '../src/app/api/projects/route';
+import { extractInventoryRows } from '../src/lib/export/csvExporter';
+import { parseFileTreePaths } from '../src/components/RepoWorkspaceView';
 import { executePrime } from '../mcp-server/src/commands/prime';
 import { executeVerify } from '../mcp-server/src/commands/verify';
+import { verifyLicenseKey } from '../mcp-server/src/utils/config';
+import { spawn } from 'child_process';
 
 async function runSecondBrainAndTrustSuite() {
   console.log('='.repeat(78));
@@ -265,8 +272,180 @@ async function runSecondBrainAndTrustSuite() {
   }
   console.log('✅ PASS: CLI prime and verify workflows validated cleanly.');
 
+  // -------------------------------------------------------------------------
+  // [TEST 5] Saved project persistence of fileTreeSummary & CSV/AST fidelity
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 5] Verifying saved project fileTreeSummary persistence & CSV/AST restoration...');
+  const persistedProj = await createProject({
+    user_id: aliceId,
+    repo_name: 'acme/platform',
+    repo_url: 'https://github.com/acme/platform',
+    slug: 'acme-platform-tree',
+    branding_color: '#6366f1',
+    status: 'completed',
+    analysis_results: {
+      framework: 'Next.js',
+      defaultBranch: 'main',
+      fileTreeSummary: '[FILE] src/app/page.tsx\n[FILE] src/lib/auth/session.ts\n... and 42 more files',
+      onboarding: {
+        claudeMd: '# CLAUDE.md\nReview `src/lib/auth/session.ts`',
+        agentsMd: '# AGENTS.md',
+        devCommands: ['npm run test'],
+        stylingStandards: 'Tailwind',
+        componentRules: 'Strict TS',
+      },
+      cursorRules: [],
+      architecture: { mermaidGraph: 'graph TD\n  A-->B', flowchartNodes: [] },
+      clientHandoffReport: {
+        title: 'Handoff',
+        summary: 'Summary',
+        categories: { newFeatures: [], securityMaintenance: [], userExperience: [] },
+        markdown: '# Handoff',
+      },
+    },
+  });
+
+  const fetchedProj = await getProjectById(persistedProj.id, aliceId);
+  assert.ok(fetchedProj?.analysis_results?.fileTreeSummary?.includes('src/lib/auth/session.ts'), 'Saved project must retain fileTreeSummary');
+
+  const parsedTree = parseFileTreePaths(fetchedProj!.analysis_results!.fileTreeSummary || '');
+  assert.strictEqual(parsedTree.isTruncated, true, 'Truncated file tree banner "... and 42 more files" must set isTruncated=true');
+  assert.ok(parsedTree.paths.has('src/lib/auth/session.ts'), 'Parsed saved tree must contain real saved file path');
+
+  const csvRows = extractInventoryRows({
+    repoUrl: fetchedProj!.repo_url,
+    owner: 'acme',
+    repo: 'platform',
+    defaultBranch: fetchedProj!.analysis_results!.defaultBranch || 'main',
+    fileTreeSummary: fetchedProj!.analysis_results!.fileTreeSummary || '',
+    contextMarkdown: fetchedProj!.analysis_results!.onboarding.claudeMd,
+    mermaidArchitecture: fetchedProj!.analysis_results!.architecture.mermaidGraph,
+    analyzedAt: fetchedProj!.created_at || new Date().toISOString(),
+  });
+  assert.ok(csvRows.some((r) => r.filePath.includes('src/lib/auth/session.ts')), 'CSV inventory must reflect real saved files');
+  assert.ok(!csvRows.some((r) => r.filePath === 'src/index.ts'), 'CSV inventory must NOT fall back to mock src/index.ts when saved tree exists');
+
+  const apiProjRes = await projectsPost(
+    new Request('http://localhost:3000/api/projects', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-user-id': 'usr_brain_carol',
+      },
+      body: JSON.stringify({
+        repo_url: 'https://github.com/acme/api-saved',
+        analysis_results: fetchedProj!.analysis_results,
+      }),
+    })
+  );
+  assert.strictEqual(apiProjRes.status, 201);
+  const apiProjJson = await apiProjRes.json();
+  assert.ok(
+    apiProjJson.project?.analysis_results?.fileTreeSummary?.includes('src/lib/auth/session.ts'),
+    'POST /api/projects must retain fileTreeSummary in persisted project'
+  );
+  console.log('✅ PASS: Saved project fileTreeSummary, truncation detection, and CSV inventory verified.');
+
+  // -------------------------------------------------------------------------
+  // [TEST 6] Stdio MCP free local mode (no license) & outage resilience
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 6] Verifying stdio MCP runs without paid license & survives 503/5xx outages...');
+  const origFetch = globalThis.fetch;
+  try {
+    // 6a: Server 503 (PAYMENTS_ENABLED=false) allows free beta execution
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: 'Billing is not available yet' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const res503 = await verifyLicenseKey('dodo_live_sample_key', 'https://example.test');
+    assert.strictEqual(res503.valid, true, '503 billing-disabled response must allow stdio MCP');
+    assert.strictEqual(res503.serviceUnavailable, true);
+
+    // 6b: Server 502 transient outage sets transientError=true so active sessions survive
+    globalThis.fetch = (async () =>
+      new Response('Bad Gateway', { status: 502 })) as typeof fetch;
+    const res502 = await verifyLicenseKey('dodo_live_sample_key', 'https://example.test');
+    assert.strictEqual(res502.valid, false);
+    assert.strictEqual(res502.transientError, true, '5xx outage must mark transientError=true');
+
+    // 6c: Server 401 explicit rejection returns transientError falsy
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ valid: false, error: 'License revoked' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const res401 = await verifyLicenseKey('dodo_live_sample_key', 'https://example.test');
+    assert.strictEqual(res401.valid, false);
+    assert.ok(!res401.transientError, 'Explicit 401 rejection must not be marked transient');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  // 6d: Live stdio child spawn with NODE_ENV=production and NO license key
+  const distIndexPath = path.resolve(process.cwd(), 'mcp-server', 'dist', 'index.js');
+  const stdioResult = await new Promise<{ toolsCount: number }>((resolve, reject) => {
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.GITCONTEXTGEN_LICENSE_KEY;
+    cleanEnv.NODE_ENV = 'production';
+    // Point HOME/USERPROFILE to empty temp dir so ~/.gitcontextgen/config.json cannot interfere
+    const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'gcg-home-'));
+    cleanEnv.USERPROFILE = emptyHome;
+    cleanEnv.HOME = emptyHome;
+
+    const child = spawn(process.execPath, [distIndexPath], {
+      env: cleanEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let stdoutBuf = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      try { fs.rmSync(emptyHome, { recursive: true, force: true }); } catch {}
+      reject(new Error('Stdio MCP child timed out'));
+    }, 10000);
+
+    child.stdout.on('data', (chunk) => {
+      stdoutBuf += chunk.toString();
+      const lines = stdoutBuf.split('\n').filter((l) => l.trim().startsWith('{'));
+      if (lines.length >= 2) {
+        clearTimeout(timer);
+        const toolsMsg = JSON.parse(lines[1]);
+        child.kill();
+        try { fs.rmSync(emptyHome, { recursive: true, force: true }); } catch {}
+        resolve({ toolsCount: toolsMsg.result?.tools?.length || 0 });
+      }
+    });
+
+    child.on('exit', (code) => {
+      if (code !== null && code !== 0 && stdoutBuf.length === 0) {
+        clearTimeout(timer);
+        try { fs.rmSync(emptyHome, { recursive: true, force: true }); } catch {}
+        reject(new Error(`Stdio MCP exited prematurely with code ${code}`));
+      }
+    });
+
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'phase12-test', version: '1.0.0' },
+        },
+      }) + '\n'
+    );
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n'
+    );
+  });
+  assert.strictEqual(stdioResult.toolsCount, 11, 'Free stdio MCP must boot without license and expose all 11 tools');
+  console.log('✅ PASS: Stdio MCP starts without paid license and handles 503/5xx outages gracefully.');
+
   console.log('\n' + '='.repeat(78));
-  console.log('🎉 PHASE 12: SECOND BRAIN & TRUST SUITE PASSED 100% (4/4 TEST GROUPS)');
+  console.log('🎉 PHASE 12: SECOND BRAIN & TRUST SUITE PASSED 100% (6/6 TEST GROUPS)');
   console.log('='.repeat(78));
 }
 

@@ -33,31 +33,31 @@ export default function ContextDriftSection() {
                   Context Drift Detected in <span className="text-amber-300">src/app/api/route.ts</span>
                 </h3>
                 <p className="text-xs text-white/60 font-mono">
-                  Webhook Event: Push to main branch (Commit #a8f3b2)
+                  On-Demand Workspace Diff &amp; CLI Verification (gitcontextgen verify)
                 </p>
               </div>
             </div>
 
             <span className="px-3.5 py-1.5 rounded-lg bg-emerald-950/60 text-emerald-300 text-xs font-mono font-bold flex items-center gap-1.5">
-              <GitPullRequest className="w-3.5 h-3.5" /> Proposed PR Ready
+              <GitPullRequest className="w-3.5 h-3.5" /> Example Diff Report
             </span>
           </div>
 
           {/* Diff Box */}
           <div className="p-6 rounded-xl bg-black font-mono text-xs sm:text-sm space-y-3 leading-relaxed">
             <div className="text-white/50 text-[11px] pb-2 border-b border-white/10 flex items-center justify-between">
-              <span>Proposed Update: AGENTS.md & .cursorrules</span>
+              <span>Sample Drift Check: AGENTS.md &amp; .cursor/rules/</span>
               <span className="text-cyan-400">Evidence: package.json#scripts</span>
             </div>
             
             <p className="text-red-400/80 bg-red-950/30 p-2 rounded">
-              - Build Command: npm run build (Deprecated)
+              - Orphaned Path Ref: src/legacy/oldHandler.ts (Missing from tree)
             </p>
             <p className="text-emerald-400 bg-emerald-950/30 p-2 rounded font-bold">
-              + Build Command: pnpm run build --filter=web (Updated via Push Event)
+              + Updated Reference: src/app/api/analyze/route.ts (Verified in HEAD snapshot)
             </p>
             <p className="text-white/70 pt-2">
-              ✓ Added route boundary rule: &quot;Validate JSON body in /src/app/api/webhooks&quot;
+              ✓ Snapshot diff &amp; secret scan passed (12+ credential classes scrubbed)
             </p>
           </div>
 
@@ -65,21 +65,21 @@ export default function ContextDriftSection() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4 border-t border-white/5 text-xs font-mono">
             <div className="space-y-1">
               <span className="text-cyan-400 font-bold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> 1. Webhook Analysis
+                <CheckCircle2 className="w-3.5 h-3.5" /> 1. Snapshot Baseline
               </span>
-              <p className="text-white/60 text-[11px]">Inspects git diffs automatically on every commit.</p>
+              <p className="text-white/60 text-[11px]">Compares file inventories across analysis runs.</p>
             </div>
             <div className="space-y-1">
               <span className="text-indigo-400 font-bold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> 2. Drift Verification
+                <CheckCircle2 className="w-3.5 h-3.5" /> 2. Orphan Ref Check
               </span>
-              <p className="text-white/60 text-[11px]">Identifies outdated build commands or new route paths.</p>
+              <p className="text-white/60 text-[11px]">Flags stale backtick file paths in CLAUDE.md and AGENTS.md.</p>
             </div>
             <div className="space-y-1">
               <span className="text-emerald-400 font-bold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> 3. Reviewable PR
+                <CheckCircle2 className="w-3.5 h-3.5" /> 3. Local CLI Verify
               </span>
-              <p className="text-white/60 text-[11px]">Opens a clean Pull Request for your team to merge.</p>
+              <p className="text-white/60 text-[11px]">Run `gitcontextgen verify` cleanly before every commit.</p>
             </div>
           </div>
         </div>

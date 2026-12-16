@@ -51,10 +51,8 @@ interface McpToolDefinition {
 }
 
 export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
-  // Live Heartbeat State
+  // Interactive Browser Preview State (browsers cannot directly inspect local stdio processes)
   const [isDaemonLive, setIsDaemonLive] = useState<boolean>(true);
-  const [daemonPort, setDaemonPort] = useState<number>(3012);
-  const [daemonPid, setDaemonPid] = useState<number>(4892);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // 3-Step Interactive Onboarding Assistant State
@@ -62,17 +60,14 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
   const [mockTerminalStep1, setMockTerminalStep1] = useState<boolean>(false);
   const [mockTerminalStep2, setMockTerminalStep2] = useState<boolean>(false);
 
-  // Local Connection Handshake Diagnostic State
+  // Simulated Handshake Preview State
   const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
   const [diagnosticReport, setDiagnosticReport] = useState<{
     status: 'success' | 'offline';
     timestamp: string;
-    port: number;
-    pid: number;
-    latencyMs: number;
+    transport: string;
     protocol: string;
     repoScope: string;
-    cacheStatus: string;
     toolsCount: number;
   } | null>(null);
 
@@ -84,28 +79,22 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
         setDiagnosticReport({
           status: 'offline',
           timestamp: new Date().toLocaleTimeString(),
-          port: daemonPort,
-          pid: daemonPid,
-          latencyMs: 0,
-          protocol: 'Connection Refused (ECONNREFUSED)',
+          transport: 'Simulated Disconnected State',
+          protocol: 'stdio transport stopped',
           repoScope: `${repo.owner}/${repo.repo}`,
-          cacheStatus: 'Offline',
           toolsCount: 0,
         });
       } else {
         setDiagnosticReport({
           status: 'success',
           timestamp: new Date().toLocaleTimeString(),
-          port: daemonPort,
-          pid: daemonPid,
-          latencyMs: 1.2,
+          transport: 'stdio (Simulated UI Preview)',
           protocol: 'JSON-RPC 2.0 (MCP 2024-11-05)',
           repoScope: `${repo.owner}/${repo.repo}`,
-          cacheStatus: 'L2 Hot Cache Warm',
-          toolsCount: 7,
+          toolsCount: 11,
         });
       }
-    }, 600);
+    }, 350);
   };
 
   // Tools Accordion State
@@ -139,7 +128,7 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
     }
   };
 
-  const cliSnippet = `gitcontextgen-mcp --port ${daemonPort} --repo ${repo.owner}/${repo.repo}`;
+  const cliSnippet = 'npx -y @gitcontextgen/core mcp';
 
   // Defined MCP Tools
   const tools: McpToolDefinition[] = [
@@ -471,7 +460,7 @@ alwaysApply: true
       mcpServers: {
         [`gitcontextgen-${repo.repo}`]: {
           command: 'npx',
-          args: ['-y', '@gitcontextgen/core', 'mcp', '--repo', `${repo.owner}/${repo.repo}`],
+          args: ['-y', '@gitcontextgen/core', 'mcp'],
         },
       },
     },
@@ -484,10 +473,7 @@ alwaysApply: true
       mcpServers: {
         [repo.repo]: {
           command: 'npx',
-          args: ['-y', '@gitcontextgen/core', 'mcp', '--repo', `${repo.owner}/${repo.repo}`],
-          env: {
-            GITCONTEXTGEN_AUTO_SYNC: 'true',
-          },
+          args: ['-y', '@gitcontextgen/core', 'mcp'],
         },
       },
     },
@@ -500,7 +486,7 @@ alwaysApply: true
       mcpServers: {
         [`gitcontextgen-${repo.repo}`]: {
           command: 'npx',
-          args: ['-y', '@gitcontextgen/core', 'mcp', '--repo', `${repo.owner}/${repo.repo}`],
+          args: ['-y', '@gitcontextgen/core', 'mcp'],
         },
       },
     },
@@ -513,7 +499,7 @@ alwaysApply: true
 3. Click "Add New MCP Server"
 4. Name: gitcontextgen-${repo.repo}
 5. Type: command
-6. Command: npx -y @gitcontextgen/core mcp --repo ${repo.owner}/${repo.repo}`;
+6. Command: npx -y @gitcontextgen/core mcp`;
 
   return (
     <div className="space-y-6 text-[#c9d1d9] font-sans">
@@ -540,47 +526,45 @@ alwaysApply: true
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-mono font-bold text-[#f0f6fc]">
-                MCP Daemon Status:
+                Local Stdio MCP Command:
               </span>
               {isDaemonLive ? (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#238636]/20 border border-[#2ea043]/40 text-[#3fb950] font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" /> Live &amp; Connected
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" /> Preview Ready
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#21262d] border border-[#30363d] text-[#8b949e] flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#8b949e]" /> Offline
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#8b949e]" /> Disconnected Preview
                 </span>
               )}
               <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#0d1117] border border-[#30363d] text-[#58a6ff]">
-                Port: {daemonPort}
-              </span>
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#0d1117] border border-[#30363d] text-[#d2a8ff]">
-                PID: {daemonPid}
+                Transport: stdio (local)
               </span>
             </div>
             <p className="text-[11px] text-[#8b949e] font-mono mt-1">
-              stdio transport • Protocol Schema: 2024-11-05 • Sub-millisecond warm token caching
+              Protocol 2024-11-05 • 11 stdio tools locally (or use your Dashboard Bearer token for 4 remote /api/mcp tools)
             </p>
           </div>
         </div>
 
-        {/* Diagnostic Handshake & Dynamic CLI launch snippet */}
+        {/* Simulated JSON-RPC Schema Check & Valid CLI launch snippet */}
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
+            type="button"
             onClick={handleTestConnection}
             disabled={isTestingConnection}
             className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-mono font-semibold transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-            title="Test local daemon TCP handshake and JSON-RPC protocol"
+            title="Preview expected JSON-RPC MCP protocol payload in-browser"
           >
             {isTestingConnection ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Pinging 127.0.0.1...</span>
+                <span>Simulating...</span>
               </>
             ) : (
               <>
                 <Zap className="w-3.5 h-3.5 text-yellow-300" />
-                <span>Test Local Connection</span>
+                <span>Preview MCP Handshake</span>
               </>
             )}
           </button>
@@ -625,14 +609,15 @@ alwaysApply: true
                 )}
                 <span className="font-bold text-[#f0f6fc]">
                   {diagnosticReport.status === 'success'
-                    ? '⚡ Local MCP Handshake Diagnostic: 100% Verified'
-                    : '⚠️ Local MCP Handshake Diagnostic: Daemon Offline'}
+                    ? 'MCP Protocol Preview (Browser Simulation — Run CLI Locally to Verify)'
+                    : 'MCP Preview: Simulated Offline State'}
                 </span>
                 <span className="text-[10px] text-[#8b949e]">
                   ({diagnosticReport.timestamp})
                 </span>
               </div>
               <button
+                type="button"
                 onClick={() => setDiagnosticReport(null)}
                 className="text-[#8b949e] hover:text-[#f0f6fc] text-xs cursor-pointer"
               >
@@ -643,11 +628,11 @@ alwaysApply: true
             {diagnosticReport.status === 'success' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                 <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">TCP HANDSHAKE</div>
+                  <div className="text-[10px] text-[#8b949e]">TRANSPORT MODE</div>
                   <div className="text-[#3fb950] font-bold mt-0.5 flex items-center gap-1">
-                    <Check className="w-3 h-3" /> Port {diagnosticReport.port} (PID {diagnosticReport.pid})
+                    <Check className="w-3 h-3" /> {diagnosticReport.transport}
                   </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">Latency: {diagnosticReport.latencyMs}ms</div>
+                  <div className="text-[10px] text-[#8b949e] mt-1">Browsers cannot probe local stdio</div>
                 </div>
 
                 <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
@@ -659,26 +644,26 @@ alwaysApply: true
                 </div>
 
                 <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">AST REPO TARGET</div>
+                  <div className="text-[10px] text-[#8b949e]">TARGET REPOSITORY</div>
                   <div className="text-[#d2a8ff] font-bold mt-0.5 truncate">
                     {diagnosticReport.repoScope}
                   </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">Bound to Active Session</div>
+                  <div className="text-[10px] text-[#8b949e] mt-1">Run in local repo root</div>
                 </div>
 
                 <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">HOT CACHE / TOOLS</div>
+                  <div className="text-[10px] text-[#8b949e]">STDIO TOOL CONTRACT</div>
                   <div className="text-[#3fb950] font-bold mt-0.5">
-                    {diagnosticReport.toolsCount}/4 Tools Online
+                    {diagnosticReport.toolsCount} Stdio Tools Available
                   </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">{diagnosticReport.cacheStatus}</div>
+                  <div className="text-[10px] text-[#8b949e] mt-1">Verify locally: gitcontextgen doctor</div>
                 </div>
               </div>
             ) : (
               <div className="p-3 rounded bg-[#0d1117] border border-[#f85149]/30 text-[#f85149] space-y-1">
-                <p>Failed to establish connection to stdio daemon on 127.0.0.1:{daemonPort}.</p>
+                <p>Simulated offline preview active.</p>
                 <p className="text-[#8b949e] text-[11px]">
-                  Ensure the daemon is started in your terminal via: <code className="text-[#58a6ff]">{cliSnippet}</code>
+                  Run the real local server in your project root via: <code className="text-[#58a6ff]">{cliSnippet}</code>
                 </p>
               </div>
             )}
@@ -742,25 +727,27 @@ alwaysApply: true
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => handleCopy('npm install -g gitcontextgen', 'step1-npm')}
+                    type="button"
+                    onClick={() => handleCopy('npm install -g @gitcontextgen/core', 'step1-npm')}
                     className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedKey === 'step1-npm' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>Copy npm command</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setMockTerminalStep1(!mockTerminalStep1)}
                     className="px-3 py-1.5 rounded-lg bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Terminal className="w-3.5 h-3.5 text-[#3fb950]" />
-                    <span>{mockTerminalStep1 ? 'Hide Test Terminal' : '▶ Simulate CLI Verification'}</span>
+                    <span>{mockTerminalStep1 ? 'Hide Example Output' : 'Preview Example Output'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between">
-                <span>npm install -g gitcontextgen</span>
-                <span className="text-[#8b949e] text-[11px]">Requires Node.js &gt;= 18.0.0</span>
+              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between gap-2">
+                <span>npm install -g @gitcontextgen/core</span>
+                <span className="text-[#8b949e] text-[11px]">Node.js 22+ recommended (native SQLite)</span>
               </div>
 
               {mockTerminalStep1 && (
@@ -769,12 +756,12 @@ alwaysApply: true
                     <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]/80 inline-block" />
                     <span className="w-2.5 h-2.5 rounded-full bg-[#d29922]/80 inline-block" />
                     <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]/80 inline-block" />
-                    <span className="ml-2 text-[11px]">zsh — 80x24</span>
+                    <span className="ml-2 text-[11px]">Illustrative Terminal Example</span>
                   </div>
-                  <div><span className="text-[#3fb950]">$</span> npm install -g gitcontextgen</div>
-                  <div className="text-[#8b949e]">added 48 packages in 1.2s</div>
+                  <div><span className="text-[#3fb950]">$</span> npm install -g @gitcontextgen/core</div>
+                  <div className="text-[#8b949e]">added @gitcontextgen/core</div>
                   <div><span className="text-[#3fb950]">$</span> gitcontextgen --version</div>
-                  <div className="text-[#58a6ff]">gitcontextgen/1.2.0 darwin-arm64 (Node v22.13.1)</div>
+                  <div className="text-[#58a6ff]">1.0.1</div>
                   <div className="text-[#3fb950] flex items-center gap-1.5 pt-1">
                     <CheckCircle className="w-3.5 h-3.5" />
                     <span>CLI successfully registered to system PATH. Ready for step 2!</span>
@@ -795,25 +782,27 @@ alwaysApply: true
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => handleCopy('npx gitcontextgen init', 'step2-init')}
+                    type="button"
+                    onClick={() => handleCopy('npx -y @gitcontextgen/core init', 'step2-init')}
                     className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedKey === 'step2-init' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>Copy npx init</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setMockTerminalStep2(!mockTerminalStep2)}
                     className="px-3 py-1.5 rounded-lg bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Terminal className="w-3.5 h-3.5 text-[#3fb950]" />
-                    <span>{mockTerminalStep2 ? 'Hide Test Terminal' : '▶ Simulate Repo Linking'}</span>
+                    <span>{mockTerminalStep2 ? 'Hide Example Output' : 'Preview Example Output'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between">
-                <span>npx gitcontextgen init</span>
-                <span className="text-[#8b949e] text-[11px]">Generates .gitcontextgen/config.json &amp; memory.db</span>
+              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between gap-2">
+                <span>npx -y @gitcontextgen/core init</span>
+                <span className="text-[#8b949e] text-[11px]">Creates CLAUDE.md &amp; .cursor/rules/</span>
               </div>
 
               {mockTerminalStep2 && (
@@ -822,9 +811,9 @@ alwaysApply: true
                     <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]/80 inline-block" />
                     <span className="w-2.5 h-2.5 rounded-full bg-[#d29922]/80 inline-block" />
                     <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]/80 inline-block" />
-                    <span className="ml-2 text-[11px]">zsh — 80x24</span>
+                    <span className="ml-2 text-[11px]">Illustrative Terminal Example</span>
                   </div>
-                  <div><span className="text-[#3fb950]">$</span> npx gitcontextgen init</div>
+                  <div><span className="text-[#3fb950]">$</span> npx -y @gitcontextgen/core init</div>
                   <div className="text-[#8b949e]">✔ Detected git remote: {repo.owner}/{repo.repo}</div>
                   <div className="text-[#8b949e]">✔ Initialized SQLite memory database: .gitcontextgen/memory.db</div>
                   <div className="text-[#58a6ff]">✔ Generated .gitcontextgen/config.json</div>
@@ -890,7 +879,8 @@ alwaysApply: true
                     </div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
-                        onClick={() => handleCopy(`claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp --repo ${repo.owner}/${repo.repo}`, 'step3-claude-cli')}
+                        type="button"
+                        onClick={() => handleCopy('claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp', 'step3-claude-cli')}
                         className="px-2.5 py-1 rounded bg-[#21262d] hover:bg-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1 cursor-pointer"
                         title="Copy Claude Code CLI command"
                       >
@@ -898,6 +888,7 @@ alwaysApply: true
                         <span>Copy CLI command</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleCopy(claudeCodeJson, 'step3-claude-json')}
                         className="px-2.5 py-1 rounded bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1 cursor-pointer shadow-sm"
                         title="Copy ~/.claude.json configuration"
@@ -911,7 +902,7 @@ alwaysApply: true
                   <div className="space-y-1">
                     <span className="text-[11px] font-mono text-[#8b949e]">Option A: Direct Terminal Command</span>
                     <pre className="text-xs font-mono text-[#58a6ff] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto whitespace-pre-wrap">
-                      claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp --repo {repo.owner}/{repo.repo}
+                      claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp
                     </pre>
                   </div>
 

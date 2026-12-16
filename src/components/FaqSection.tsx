@@ -28,37 +28,37 @@ export default function FaqSection() {
     {
       question: 'What is Context Drift and why do AI instructions become stale?',
       answer:
-        'Context Drift occurs when your codebase evolves — such as when build scripts change, dependencies update, or API routes get refactored — but your prompt instructions remain static. AI agents then use outdated assumptions and write broken code. GitContextGen detects changes via webhooks and automatically proposes updated context via GitHub Pull Requests.',
+        'Context Drift occurs when your codebase evolves — such as when build scripts change, dependencies update, or API routes get refactored — but your prompt instructions remain static. AI agents then use outdated assumptions and write broken code. GitContextGen detects structural diffs, orphaned file references, and rule drift on demand in the workspace and via the local CLI (`gitcontextgen verify` / `gitcontextgen lint`).',
       icon: <RefreshCw className="w-5 h-5 text-amber-400 shrink-0" />,
     },
     {
       question: 'Do I need coding experience to use GitContextGen?',
       answer:
-        'No! GitContextGen is designed so anyone — including founders and builders with zero coding background — can paste a public GitHub URL and generate perfect AI context files for Claude, Cursor, Replit, or Bolt in seconds.',
+        'No! GitContextGen is designed so anyone — including founders and builders with zero coding background — can paste a public GitHub URL and generate clear AI context files for Claude, Cursor, Replit, or Bolt in seconds.',
       icon: <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />,
     },
     {
       question: 'How does GitContextGen verify instructions with evidence?',
       answer:
-        'Rather than making unsupported AI guesses, GitContextGen parses your actual package.json scripts, Makefile targets, and CI workflows. Every generated instruction is linked to its exact repository source (e.g., Evidence: package.json#scripts.build) with a confidence rating.',
+        'Rather than making unsupported AI guesses, GitContextGen parses your actual package.json scripts, manifests, and repository tree. Every direct instruction maps back to inspected files in your repository.',
       icon: <HelpCircle className="w-5 h-5 text-cyan-400 shrink-0" />,
     },
     {
       question: 'Can GitContextGen analyze private GitHub repositories?',
       answer:
-        'Yes! With our Professional and Enterprise plans, you can connect private client repositories securely using a read-only GitHub Personal Access Token or GitHub App integration with fine-grained repository access controls.',
+        'Not yet via the web app. The hosted analyzer supports public GitHub repositories only and requests minimal `read:user` GitHub OAuth identity scopes. For private codebases today, run our `@gitcontextgen/core` CLI (`npx -y @gitcontextgen/core analyze .`) locally on your own machine with zero code upload.',
       icon: <GitBranch className="w-5 h-5 text-indigo-400 shrink-0" />,
     },
     {
       question: 'How does GitContextGen protect sensitive data and secrets?',
       answer:
-        'All repository analysis runs in-memory via stateless edge functions. We automatically filter out .env files, credentials, API keys, and protected paths. Your source code is never stored on our servers or used to train public AI models.',
+        'We inspect public repository trees, manifests, READMEs, and recent commits on demand, applying 16 secret-scrubbing rules (12+ credential classes) before AI synthesis or persistence. Computed analysis snapshots cache for 12 hours in our database (`cache_store`) to avoid redundant API load, and workspaces save only when you explicitly add them to your dashboard.',
       icon: <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />,
     },
     {
       question: 'Which AI coding tools and frameworks are supported?',
       answer:
-        'GitContextGen supports Next.js, React, Node.js, Python, Go, Rust, and more. It exports native specifications for Sonnet 5 & Opus 5 / Claude Code (CLAUDE.md), GitHub Copilot (.github/copilot-instructions.md), Cursor (.cursorrules), Replit (replit.md), Windsurf (windsurf.json), and AGENTS.md.',
+        'GitContextGen supports Next.js, React, Node.js, Python, Go, Rust, WordPress, and more. It exports native specifications for Claude Code / Claude (`CLAUDE.md`), GitHub Copilot (`.github/copilot-instructions.md`), Cursor (`.cursor/rules/*.mdc` & `.cursorrules`), Replit (`replit.md`), Windsurf (`windsurf.json`), and `AGENTS.md`.',
       icon: <Lock className="w-5 h-5 text-amber-400 shrink-0" />,
     },
   ];

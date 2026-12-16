@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "GitContextGen | High-Fidelity AI Context Engine for Cursor, Claude & Replit",
   description:
-    "Stop fighting your AI co-pilot. Automatically audit any GitHub repository, detect CVE vulnerabilities via OSV.dev, export Kroki architecture diagrams, and generate zero-hallucination context files directly for Sonnet 5, Cursor, Claude Code, and Replit.",
+    "Stop fighting your AI co-pilot. Automatically audit any public GitHub repository, detect CVE vulnerabilities via OSV.dev, export Kroki architecture diagrams, and generate zero-hallucination context files for Claude Code, Cursor, Copilot, and Replit.",
   keywords: [
     "GitContextGen",
     "GitContextGen MCP Server",
@@ -153,7 +153,7 @@ const jsonLd = {
     "Automated AGENTS.md, CLAUDE.md, .cursorrules & replit.md Exporters",
     "Mermaid.js System Architecture Mapping & Dependency Graphing",
     "3-Line Direct Truth Summary & Agent Readiness Score Meter",
-    "Context Drift Receiver & Automated Pull Request Sync",
+    "Context Drift & Orphaned File Reference Auditing",
   ],
 };
 

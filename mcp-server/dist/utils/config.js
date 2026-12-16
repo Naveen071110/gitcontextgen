@@ -39,6 +39,7 @@ export async function verifyLicenseKey(licenseKey, apiBaseUrl) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ licenseKey }),
+            signal: AbortSignal.timeout(8000),
         });
         if (res.ok) {
             const data = (await res.json());
@@ -47,10 +48,25 @@ export async function verifyLicenseKey(licenseKey, apiBaseUrl) {
             }
             return { valid: false, error: data.error || 'License is invalid or expired.' };
         }
-        else {
-            const data = (await res.json().catch(() => ({})));
-            return { valid: false, error: data.error || `HTTP ${res.status}: License verification failed` };
+        const data = (await res.json().catch(() => ({})));
+        // When server-side billing is intentionally disabled for MVP beta (HTTP 503), allow free local MCP operation
+        if (res.status === 503) {
+            return {
+                valid: true,
+                plan: 'FREE_BETA',
+                serviceUnavailable: true,
+                error: data.error || 'Billing is currently disabled on the server.',
+            };
         }
+        // Preserve local sessions on temporary 5xx/429 outages rather than crashing the MCP transport
+        if (res.status >= 500 || res.status === 429) {
+            return {
+                valid: false,
+                transientError: true,
+                error: data.error || `HTTP ${res.status}: Temporary license server outage`,
+            };
+        }
+        return { valid: false, error: data.error || `HTTP ${res.status}: License verification failed` };
     }
     catch (err) {
         if (licenseKey.startsWith('test_') ||
@@ -59,6 +75,11 @@ export async function verifyLicenseKey(licenseKey, apiBaseUrl) {
             licenseKey.startsWith('gcg_test_')) {
             return { valid: true, plan: 'PRO' };
         }
-        return { valid: false, error: `Network error contacting license server: ${err.message}` };
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+            valid: false,
+            transientError: true,
+            error: `Network error contacting license server: ${message}`,
+        };
     }
 }

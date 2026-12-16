@@ -414,6 +414,33 @@ export async function getProjectAction(projectId: string): Promise<{ success: bo
     }
     const project = await getProjectById(projectId.trim(), user.id);
     if (!project) return { success: false, error: 'Project not found or access denied.' };
+
+    // Hydrate missing fileTreeSummary or receipt fields from L2 cache when available
+    if (project.repo_url && !project.analysis_results?.fileTreeSummary) {
+      const parsed = parseGitHubUrl(project.repo_url);
+      if (parsed?.owner && parsed?.repo) {
+        const l2 = await getL2CachedAnalysis(parsed.owner, parsed.repo).catch(() => null);
+        if (l2) {
+          const baseOutputs = project.analysis_results || l2.monetizableOutputs;
+          if (baseOutputs) {
+            project.analysis_results = {
+              ...baseOutputs,
+              defaultBranch: project.analysis_results?.defaultBranch || l2.defaultBranch,
+              fileTreeSummary: l2.fileTreeSummary,
+              commitSha: project.analysis_results?.commitSha || l2.commitSha,
+              totalFiles: project.analysis_results?.totalFiles ?? l2.totalFiles,
+              skippedFilesCount: project.analysis_results?.skippedFilesCount ?? l2.skippedFilesCount,
+              sanitizedSecretsCount: project.analysis_results?.sanitizedSecretsCount ?? l2.sanitizedSecretsCount,
+              sanitizedSecretTypes: project.analysis_results?.sanitizedSecretTypes ?? l2.sanitizedSecretTypes,
+              licenseSpdx: project.analysis_results?.licenseSpdx || l2.licenseSpdx,
+              vulnerabilityCount: project.analysis_results?.vulnerabilityCount ?? l2.vulnerabilityCount,
+              criticalVulnerabilityCount: project.analysis_results?.criticalVulnerabilityCount ?? l2.criticalVulnerabilityCount,
+            };
+          }
+        }
+      }
+    }
+
     return { success: true, data: project };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Failed to load project.' };
@@ -517,13 +544,21 @@ export async function saveProjectAction(payload: {
     const repoName = (payload.repoName || parsed.repo || 'my-repo').trim();
     const slug = (repoName + '-' + Math.random().toString(36).substring(2, 6)).toLowerCase();
 
+    let enrichedOutputs = payload.analysis_results;
+    if (enrichedOutputs && typeof enrichedOutputs.fileTreeSummary === 'string') {
+      enrichedOutputs = {
+        ...enrichedOutputs,
+        fileTreeSummary: sanitizeSecrets(enrichedOutputs.fileTreeSummary.slice(0, 45000)),
+      };
+    }
+
     const project = await createProject({
       user_id: user.id,
       repo_name: repoName,
       repo_url: `https://github.com/${parsed.owner}/${parsed.repo}`,
       slug,
       status: payload.status === 'analyzing' || payload.status === 'failed' ? payload.status : 'completed',
-      analysis_results: payload.analysis_results,
+      analysis_results: enrichedOutputs,
       branding_color: payload.brandingColor || '#6366f1',
       audience_tone: 'technical',
     });
@@ -698,14 +733,30 @@ export async function createAndAnalyzeProjectAction(payload: {
       monetizableOutputs,
     };
 
-    // Atomically persist to database
+    // Atomically persist to database with full fileTreeSummary & Transparency Receipt metadata
+    const persistedOutputs: AnalyzedCodebaseOutputs = {
+      ...monetizableOutputs,
+      defaultBranch: repoInfo.defaultBranch,
+      fileTreeSummary: repoInfo.fileTreeSummary,
+      commitSha: analysisResult.commitSha,
+      totalFiles: analysisResult.totalFiles,
+      skippedFilesCount: analysisResult.skippedFilesCount,
+      sanitizedSecretsCount: analysisResult.sanitizedSecretsCount,
+      sanitizedSecretTypes: analysisResult.sanitizedSecretTypes,
+      licenseSpdx: analysisResult.licenseSpdx,
+      vulnerabilityCount: analysisResult.vulnerabilityCount,
+      criticalVulnerabilityCount: analysisResult.criticalVulnerabilityCount,
+      analysisEngine: analysisResult.analysisEngine,
+      deepseekEnhanced: analysisResult.deepseekEnhanced,
+    };
+
     const project = await createProject({
       user_id: user.id,
       repo_name: parsed.repo,
       repo_url: `https://github.com/${repoInfo.owner}/${repoInfo.repo}`,
       slug,
       status: 'completed',
-      analysis_results: monetizableOutputs,
+      analysis_results: persistedOutputs,
       branding_color: payload.brandingColor || '#6366f1',
       audience_tone: 'technical',
     });

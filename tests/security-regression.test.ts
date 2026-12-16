@@ -12,6 +12,7 @@ import { getProjectById, getDocAssets, getUserProjects, saveDocAssets } from '..
 import { isValidGitHubOwner, isValidGitHubRepo, parseGitHubUrl, sanitizeRedirectPath } from '../src/lib/github';
 import { isTestHarnessEnabled, paymentsEnabled } from '../src/lib/env';
 import { APP_ORIGIN } from '../src/lib/config';
+import { createAdminClient, isAdminSupabaseConfigured } from '../src/lib/supabase/server';
 
 async function runSecurityRegressionSuite() {
   console.log('='.repeat(78));
@@ -184,8 +185,45 @@ async function runSecurityRegressionSuite() {
   assert.ok(!location.includes('evil-host.example'), 'Callback must ignore raw Host header');
   console.log(`✅ PASS: Callback pinned redirect to ${parsedLocation.origin} and blocked open redirects.`);
 
+  // -------------------------------------------------------------------------
+  // [TEST 6] createAdminClient() fails closed without SUPABASE_SERVICE_ROLE_KEY
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 6] Verifying createAdminClient() fails closed when service-role key is missing...');
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const prevService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  try {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example-project.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon_public_key_example_123456';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    assert.strictEqual(isAdminSupabaseConfigured(), false, 'Admin config must report false without service-role key');
+    assert.throws(
+      () => createAdminClient(),
+      /SUPABASE_SERVICE_ROLE_KEY is missing or invalid/i,
+      'createAdminClient() must throw instead of falling back to anon key'
+    );
+
+    // Same if someone mistakenly sets SUPABASE_SERVICE_ROLE_KEY = ANON_KEY
+    process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    assert.strictEqual(isAdminSupabaseConfigured(), false, 'Admin config must reject service key equal to anon key');
+    assert.throws(
+      () => createAdminClient(),
+      /SUPABASE_SERVICE_ROLE_KEY is missing or invalid/i,
+      'createAdminClient() must refuse anon key copied into service role key'
+    );
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevAnon;
+    if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+  }
+  console.log('✅ PASS: createAdminClient() strictly fails closed without silent anon-key fallback.');
+
   console.log('\n' + '='.repeat(78));
-  console.log('🎉 PHASE 11: SECURITY REGRESSION SUITE PASSED 100% (5/5 ASSERTIONS)');
+  console.log('🎉 PHASE 11: SECURITY REGRESSION SUITE PASSED 100% (6/6 ASSERTIONS)');
   console.log('='.repeat(78));
 }
 

@@ -8,28 +8,28 @@ import { APP_URL } from '@/lib/config';
 const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
-  title: 'CLAUDE.md Generator | Instant Codebase Context for Sonnet 5 & Claude Code',
-  description: 'Generate formatted CLAUDE.md files from any GitHub repository so Claude Code & Sonnet write perfect code with zero hallucinations.',
+  title: 'CLAUDE.md Generator | Instant Codebase Context for Claude & Claude Code',
+  description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code write accurate code with zero hallucinations.',
   keywords: [
     'CLAUDE.md generator',
     'Claude code rules',
     'Claude codebase context',
     'github to CLAUDE.md',
-    'Sonnet 5 prompt context',
+    'Claude prompt context',
     'context engineering for Claude',
     'Claude project memory configuration',
   ],
   openGraph: {
-    title: 'CLAUDE.md Generator | Instant Codebase Context for Sonnet 5 & Claude Code',
-    description: 'Generate formatted CLAUDE.md files from any GitHub repository so Claude Code & Sonnet write perfect code with zero hallucinations.',
+    title: 'CLAUDE.md Generator | Instant Codebase Context for Claude & Claude Code',
+    description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code write accurate code with zero hallucinations.',
     url: `${baseUrl}/claude-md-generator`,
     siteName: 'GitContextGen',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'CLAUDE.md Generator | Instant Codebase Context for Sonnet 5 & Claude Code',
-    description: 'Generate formatted CLAUDE.md files from any GitHub repository instantly.',
+    title: 'CLAUDE.md Generator | Instant Codebase Context for Claude & Claude Code',
+    description: 'Generate formatted CLAUDE.md files from any public GitHub repository instantly.',
   },
   alternates: {
     canonical: '/claude-md-generator',
@@ -40,7 +40,7 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'TechArticle',
   headline: 'CLAUDE.md Context Specification Generator for Claude AI & Claude Code',
-  description: 'Automated tool to create repository-level CLAUDE.md context files for Anthropic Sonnet 5 and Claude Code agent.',
+  description: 'Automated tool to create repository-level CLAUDE.md context files for Anthropic Claude and Claude Code.',
   url: `${baseUrl}/claude-md-generator`,
   inLanguage: 'en-US',
   author: {

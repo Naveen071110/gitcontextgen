@@ -9,7 +9,7 @@ const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
   title: '.cursorrules Generator | AI Codebase Rules for Cursor IDE',
-  description: 'Generate .cursorrules prompt configuration files instantly from any public or private GitHub repository to customize Cursor AI behavior.',
+  description: 'Generate .cursorrules prompt configuration files instantly from any public GitHub repository to customize Cursor AI behavior.',
   keywords: [
     'cursorrules generator',
     '.cursorrules file template',
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     title: '.cursorrules Generator | AI Codebase Rules for Cursor IDE',
-    description: 'Generate .cursorrules prompt configuration files instantly from any public or private GitHub repository.',
+    description: 'Generate .cursorrules prompt configuration files instantly from any public GitHub repository.',
     url: `${baseUrl}/cursor-rules-generator`,
     siteName: 'GitContextGen',
     type: 'website',

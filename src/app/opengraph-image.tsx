@@ -69,7 +69,7 @@ export default async function Image() {
             lineHeight: 1.4,
           }}
         >
-          Turn any GitHub repository into production-ready AI context rules for Sonnet 5, Opus 5, Claude Code & Cursor.
+          Turn any public GitHub repository into structured AI context rules for Claude Code, Cursor &amp; Copilot.
         </p>
 
         <div

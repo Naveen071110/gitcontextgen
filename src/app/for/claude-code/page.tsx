@@ -9,16 +9,16 @@ const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
   title: 'GitContextGen for Claude Code | Repository Context Engine',
-  description: 'Instantly make any GitHub repository ready for Claude Code & Sonnet 5.',
+  description: 'Instantly make any public GitHub repository ready for Claude & Claude Code.',
   keywords: [
     'GitContextGen for Claude Code',
     'Claude Code repository context',
     'CLAUDE.md setup for Claude Code',
-    'Sonnet 5 prompt engineering',
+    'Claude prompt engineering',
   ],
   openGraph: {
     title: 'GitContextGen for Claude Code | Repository Context Engine',
-    description: 'Instantly make any GitHub repository ready for Claude Code & Sonnet 5.',
+    description: 'Instantly make any public GitHub repository ready for Claude & Claude Code.',
     url: `${baseUrl}/for/claude-code`,
     siteName: 'GitContextGen',
     type: 'website',

@@ -65,10 +65,53 @@ export async function createClient() {
   );
 }
 
+export function isAdminSupabaseConfigured(): boolean {
+  if (!isSupabaseConfigured()) return false;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!serviceKey) return false;
+  const lower = serviceKey.toLowerCase();
+  if (
+    lower.includes('placeholder') ||
+    lower.includes('your_supabase') ||
+    lower.includes('your_service_role') ||
+    lower.includes('i will add')
+  ) {
+    return false;
+  }
+  if (anonKey && serviceKey === anonKey) {
+    return false;
+  }
+  return true;
+}
+
 export function createAdminClient() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder_key';
-  return createSupabaseClient(supabaseUrl, key, {
+  if (!isSupabaseConfigured()) {
+    const err = new Error('Database service unavailable: Supabase URL or configuration missing.') as Error & { status?: number };
+    err.status = 503;
+    throw err;
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+
+  if (
+    !serviceRoleKey ||
+    serviceRoleKey.toLowerCase().includes('placeholder') ||
+    serviceRoleKey.toLowerCase().includes('your_supabase') ||
+    serviceRoleKey.toLowerCase().includes('your_service_role') ||
+    serviceRoleKey.toLowerCase().includes('i will add') ||
+    (anonKey && serviceRoleKey === anonKey)
+  ) {
+    const err = new Error(
+      'Database admin client unavailable: SUPABASE_SERVICE_ROLE_KEY is missing or invalid; refusing to fall back to anonymous key.'
+    ) as Error & { status?: number };
+    err.status = 503;
+    throw err;
+  }
+
+  return createSupabaseClient(supabaseUrl, serviceRoleKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,

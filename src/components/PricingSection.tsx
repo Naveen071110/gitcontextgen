@@ -247,7 +247,7 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Everything in Pro Builder
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Unlimited Public &amp; Private Repositories
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Unlimited Public Repositories (Private Repos Coming Soon)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
                     <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Unlimited AI-Enhanced Analyses
@@ -265,7 +265,7 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Multi-Agent Context Splitting (Subagents)
                   </li>
                   <li className="flex items-center gap-3">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> GitHub Webhook Context Drift Synchronization
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Context Drift &amp; Orphaned Ref Audits
                   </li>
                   <li className="flex items-center gap-3">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Priority High-Throughput L2 Cache Node

@@ -313,6 +313,21 @@ export default function HeroSection() {
         repoUrl: result.repoUrl,
         contextMarkdown: formattedContent || result.contextMarkdown,
         mermaidArchitecture: result.mermaidArchitecture,
+        analysis_results: result.monetizableOutputs
+          ? {
+              ...result.monetizableOutputs,
+              defaultBranch: result.defaultBranch,
+              fileTreeSummary: result.fileTreeSummary,
+              commitSha: result.commitSha,
+              totalFiles: result.totalFiles,
+              skippedFilesCount: result.skippedFilesCount,
+              sanitizedSecretsCount: result.sanitizedSecretsCount,
+              sanitizedSecretTypes: result.sanitizedSecretTypes,
+              licenseSpdx: result.licenseSpdx,
+              vulnerabilityCount: result.vulnerabilityCount,
+              criticalVulnerabilityCount: result.criticalVulnerabilityCount,
+            }
+          : undefined,
       });
 
       if (saveRes.success) {
@@ -464,7 +479,7 @@ export default function HeroSection() {
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>7-Class Secret Scrubbing</span>
+              <span>12+ Class Secret Scrubbing</span>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -691,7 +706,7 @@ export default function HeroSection() {
             isSaved={isSaved}
             onSave={async () => {
               if (!user) {
-                window.location.href = `/auth/login?save_owner=${result.owner}&save_repo=${result.repo}&next=/dashboard`;
+                window.location.href = `/auth/login?save_owner=${encodeURIComponent(result.owner)}&save_repo=${encodeURIComponent(result.repo)}&next=/dashboard`;
                 return;
               }
               try {
@@ -702,7 +717,21 @@ export default function HeroSection() {
                     repo_url: result.repoUrl,
                     repo_name: `${result.owner}/${result.repo}`,
                     status: 'completed',
-                    analysis_results: result.monetizableOutputs,
+                    analysis_results: result.monetizableOutputs
+                      ? {
+                          ...result.monetizableOutputs,
+                          defaultBranch: result.defaultBranch,
+                          fileTreeSummary: result.fileTreeSummary,
+                          commitSha: result.commitSha,
+                          totalFiles: result.totalFiles,
+                          skippedFilesCount: result.skippedFilesCount,
+                          sanitizedSecretsCount: result.sanitizedSecretsCount,
+                          sanitizedSecretTypes: result.sanitizedSecretTypes,
+                          licenseSpdx: result.licenseSpdx,
+                          vulnerabilityCount: result.vulnerabilityCount,
+                          criticalVulnerabilityCount: result.criticalVulnerabilityCount,
+                        }
+                      : undefined,
                   }),
                 });
                 if (res.ok) {

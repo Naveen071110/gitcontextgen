@@ -53,6 +53,16 @@ export interface AnalyzedCodebaseOutputs {
   };
   analysisEngine?: 'deepseek' | 'local';
   deepseekEnhanced?: boolean;
+  defaultBranch?: string;
+  fileTreeSummary?: string;
+  commitSha?: string;
+  totalFiles?: number;
+  skippedFilesCount?: number;
+  sanitizedSecretsCount?: number;
+  sanitizedSecretTypes?: string[];
+  licenseSpdx?: string;
+  vulnerabilityCount?: number;
+  criticalVulnerabilityCount?: number;
 }
 
 export interface DocAsset {

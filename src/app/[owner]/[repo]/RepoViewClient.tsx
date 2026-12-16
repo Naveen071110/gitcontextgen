@@ -77,7 +77,7 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
 
   const handleSave = async () => {
     if (!user) {
-      window.location.href = `/auth/login?save_owner=${owner}&save_repo=${repo}&next=/${owner}/${repo}`;
+      window.location.href = `/auth/login?save_owner=${encodeURIComponent(owner)}&save_repo=${encodeURIComponent(repo)}&next=/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
       return;
     }
     if (!result) return;
@@ -89,7 +89,21 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
           repo_url: result.repoUrl,
           repo_name: `${result.owner}/${result.repo}`,
           status: 'completed',
-          analysis_results: result.monetizableOutputs,
+          analysis_results: result.monetizableOutputs
+            ? {
+                ...result.monetizableOutputs,
+                defaultBranch: result.defaultBranch,
+                fileTreeSummary: result.fileTreeSummary,
+                commitSha: result.commitSha,
+                totalFiles: result.totalFiles,
+                skippedFilesCount: result.skippedFilesCount,
+                sanitizedSecretsCount: result.sanitizedSecretsCount,
+                sanitizedSecretTypes: result.sanitizedSecretTypes,
+                licenseSpdx: result.licenseSpdx,
+                vulnerabilityCount: result.vulnerabilityCount,
+                criticalVulnerabilityCount: result.criticalVulnerabilityCount,
+              }
+            : undefined,
         }),
       });
       if (res.ok) {

@@ -6,13 +6,13 @@ export const dynamic = 'force-static';
 export function GET() {
   const body = `# GitContextGen
 
-> High-Fidelity Codebase AI Context Engine & Official Model Context Protocol (MCP) Server for Sonnet 5, Claude Code, Cursor, Copilot, Replit & Windsurf.
+> High-Fidelity Codebase AI Context Engine & Model Context Protocol (MCP) Server for Claude Code, Cursor, Copilot, Replit & Windsurf.
 
 GitContextGen (${APP_URL}) solves AI context drift and hallucinations by parsing repository file trees, package manifests, build scripts, and security boundaries to synthesize zero-drift "Floor Plan" specifications for autonomous AI coding agents.
 
 ## Core Capabilities
 - **Universal AGENT_README.md & AGENTS.md Generator**: Evidence-backed AI intelligence dossier with adaptive single-file vs multi-agent subagent delegation.
-- **CLAUDE.md & Sonnet 5 Context Generator**: Native memory configuration for Claude Code and Anthropic models.
+- **CLAUDE.md & Claude Code Context Generator**: Native memory configuration for Claude Code and Anthropic models.
 - **.cursorrules Exporter**: System prompt rules and architectural constraints for Cursor IDE.
 - **GitHub Copilot Instructions**: Workspace directives for GitHub Copilot.
 - **replit.md Blueprint**: Project layout and run commands for Replit Agent.

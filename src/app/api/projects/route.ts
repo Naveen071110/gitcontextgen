@@ -104,7 +104,7 @@ export async function POST(req: Request) {
     if (!analysisResults) {
       try {
         const repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo);
-        analysisResults = analyzeCodebase({
+        const generated = analyzeCodebase({
           repoName: repoInfo.repo,
           owner: repoInfo.owner,
           repo: repoInfo.repo,
@@ -115,6 +115,17 @@ export async function POST(req: Request) {
           parsedDependencies: repoInfo.parsedDependencies,
           recentCommits: repoInfo.recentCommits,
         });
+        analysisResults = {
+          ...generated,
+          defaultBranch: repoInfo.defaultBranch,
+          fileTreeSummary: repoInfo.fileTreeSummary,
+          commitSha: repoInfo.recentCommits?.[0]?.sha,
+          totalFiles: repoInfo.totalFiles,
+          skippedFilesCount: repoInfo.skippedFilesCount,
+          sanitizedSecretsCount: repoInfo.sanitizedSecretsCount,
+          sanitizedSecretTypes: repoInfo.sanitizedSecretTypes,
+          licenseSpdx: repoInfo.licenseSpdx || undefined,
+        };
       } catch (err) {
         console.warn('Could not auto-generate analysis_results during project creation:', err);
       }

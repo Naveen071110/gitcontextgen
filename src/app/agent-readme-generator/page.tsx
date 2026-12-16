@@ -7,7 +7,7 @@ import { APP_URL } from '@/lib/config';
 
 export const metadata: Metadata = {
   title: 'AGENT_README.md Generator | Comprehensive AI Agent Intelligence Dossier',
-  description: 'Generate evidence-backed AGENT_README.md context dossiers and multi-agent delegation blueprints for autonomous AI coding agents. Compatible with Sonnet 5, Opus 5, Claude Code, Cursor, and Windsurf.',
+  description: 'Generate evidence-backed AGENT_README.md context dossiers and multi-agent delegation blueprints for autonomous AI coding agents. Compatible with Claude Code, Cursor, Copilot, and Windsurf.',
   keywords: [
     'AGENT_README.md generator',
     'AI agent readme',

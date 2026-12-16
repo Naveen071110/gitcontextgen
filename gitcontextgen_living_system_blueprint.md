@@ -176,8 +176,8 @@ flowchart TD
   - **Truthful Loading Telemetry**: `TerminalLoader` eliminates fake percentage bars in favor of honest in-flight stage telemetry, an active streaming indicator, live elapsed timer (`Elapsed: Xs / 45s`), and a 1-click cancel button.
   - **Categorized Error Recovery Cards**: Distinguishes invalid URLs, private/missing repo 404s (`"Private repositories aren't supported yet"`), 403/429 rate limits, 45s timeouts, and network failures with plain-English recovery advice and 1-click retry.
   - **Instant Cache Indication & Re-Analyze Workflow**: Subtly indicates when results are loaded from local cache with age indicator and 1-click force re-sync with spinning re-analysis state (without claiming false automated background monitoring).
-  - **Decoupled Edge SSR Bundle Architecture (`exceljs` Dynamic Loading)**: To ensure 100% compatibility with the Cloudflare Workers edge runtime where native Node.js streams and file APIs are restricted, `src/lib/export/excelExporter.ts` is dynamically imported client-side only when an export is triggered (`const { exportExecutiveExcelWorkbook } = await import('@/lib/export/excelExporter')`). The edge worker SSR bundle (`.open-next/worker.js`) remains lean, fast, and free of heavy spreadsheet engine bloat while client machines handle workbook formatting and downloads in-browser.
-  - Generates a **5-Tab Executive Excel Workbook (`.xlsx`)** with:
+  - **Decoupled Edge SSR Bundle Architecture (`exceljs` Dynamic Loading)**: To ensure 100% compatibility with the Cloudflare Workers edge runtime where native Node.js streams and file APIs are restricted, `src/lib/export/excelExporter.ts` is dynamically imported client-side only when an export is triggered (`const { downloadExcelWorkbook } = await import('@/lib/export/excelExporter')`). The edge worker SSR bundle (`.open-next/worker.js`) remains lean, fast, and free of heavy spreadsheet engine bloat while client machines handle workbook formatting and downloads in-browser.
+  - Generates a **5-Tab Executive Excel Workbook (`.xlsx`)** via `const { downloadExcelWorkbook } = await import('@/lib/export/excelExporter')`:
     - *Tab 1*: 2x3 KPI stat card grid (Total LOC, Token Savings %, Security status, Health Score).
     - *Tab 2*: Codebase topology with Consolas monospace paths and `=SUM()` formulas.
     - *Tab 3*: Complete AI rules dossier.
@@ -260,15 +260,15 @@ The following files represent the **core engine and safety vault** of GitContext
 > [!CAUTION]
 > **PROTECTED SYSTEM ZONE (DO NOT MODIFY WITHOUT EXPLICIT SIGN-OFF):**
 > 1. `src/app/api/analyze/route.ts` *(Core 35s timeout, rate limiter, server-side tier resolution, owner/repo validation, and L1/L2 cache router)*
-> 2. `src/lib/github.ts` *(GitHub API gateway, strict owner/repo regex + `encodeURIComponent`, 500KB ReDoS ceiling, and 7-secret redaction vault)*
-> 3. `src/lib/analyzer/engine.ts` *(Archetype classification engine and rule synthesizer)*
-> 4. `src/lib/cacheStore.ts` *(L1 RAM cache and L2 SHA-256 disk cache persistence)*
+> 2. `src/lib/github.ts` *(GitHub API gateway, strict owner/repo regex + `encodeURIComponent`, 500KB ReDoS ceiling, backed by `src/lib/sanitizer/engine.ts` 16-rule secret redaction vault)*
+> 3. `src/lib/analyzer/engine.ts` *(7-archetype classification engine and rule synthesizer)*
+> 4. `src/lib/cacheStore.ts` *(LLM fallback L1/disk cache helper imported by `deepseekService.ts`; primary web L2 cache is Supabase `cache_store` via `src/lib/db.ts`)*
 > 5. `src/lib/export/excelExporter.ts` *(5-tab ExcelJS generator with balanced 2x3 KPI grid)*
 > 6. `src/lib/export/csvExporter.ts` *(RFC 4180 formula-injection protection and CSV generator)*
 > 7. `mcp-server/src/index.ts` *(JSON-RPC 2.0 stdio server and 11 MCP tool contracts)*
 > 8. `src/lib/env.ts` & `src/lib/config.ts` *(Fail-closed feature gates `isTestHarnessEnabled()`, `paymentsEnabled()`, `changelogEnabled()` and centralized `APP_URL`/`APP_ORIGIN`/`APP_HOST`/`SUPPORT_EMAIL`)*
 >
-> *Scoped Exception Note (December 2026):* During the pre-launch security pass (`fix/prelaunch-security`), `src/app/api/analyze/route.ts`, `src/lib/github.ts`, `src/lib/db.ts`, `src/lib/actions.ts`, `src/lib/ai-engine.ts`, and `src/lib/deepseek.ts` were modified under explicit Phase 2 authorization and re-frozen once verified. `src/lib/analyzer/engine.ts`, `src/lib/cacheStore.ts`, `excelExporter.ts`, `csvExporter.ts`, and `mcp-server/src/index.ts` remained untouched.
+> *Scoped Exception Note (December 2026):* During the pre-launch security & controlled-beta passes (`fix/prelaunch-security`), `src/app/api/analyze/route.ts`, `src/lib/github.ts`, `src/lib/db.ts`, `src/lib/actions.ts`, `src/lib/ai-engine.ts`, and `src/lib/deepseek.ts` were modified under explicit authorization and re-frozen once verified. Additionally, `mcp-server/src/index.ts` (`runMcpServer()` free-beta / outage-resilient licensing) and `mcp-server/src/utils/config.ts` were modified under explicit P0-3 authorization on December 16, 2026 while keeping all 11 MCP tool contracts intact. `src/lib/analyzer/engine.ts`, `src/lib/cacheStore.ts`, `excelExporter.ts`, and `csvExporter.ts` remained untouched.
 
 If an agent needs to add a feature (e.g. a new landing page section or a new dashboard button), they must make those changes in the **Presentation Layer** (`src/components/` or `src/app/`) without touching the protected backend engine.
 
@@ -280,13 +280,13 @@ If an agent needs to add a feature (e.g. a new landing page section or a new das
 > | :--- | :--- | :--- |
 > | `result.owner`, `result.repo` | ✅ Available | Renders repository identity header. |
 > | `result.defaultBranch` | ✅ Available | Renders default branch indicator (`main`). |
-> | `result.commitSha` | ❌ Unreported | Renders `HEAD (${defaultBranch})` + `"Not reported by this analysis"`. Forward-compatible when backend unfreezes. |
+> | `result.commitSha` | ✅ Available *(Phase B+)* | Renders verified HEAD SHA (falls back to `"Not reported by this analysis"` for legacy snapshots). |
 > | `result.analyzedAt` | ✅ Available | Renders ISO 8601 UTC timestamp and relative time. |
-> | `result.fileTreeSummary` | ✅ Available | Parsed into examined file and directory counts. Flags 300-node AST ceiling if truncated. |
-> | `result.totalFiles`, `result.skippedFilesCount` | ❌ Unreported | Renders examined count from tree + `"Not reported by this analysis"` for total un-scanned count (documents standard vendor ignore rules). |
+> | `result.fileTreeSummary` | ✅ Available | Parsed into examined file and directory counts (`parseFileTreePaths()`). Detects `... and N more files` truncation. |
+> | `result.totalFiles`, `result.skippedFilesCount` | ✅ Available *(Phase B+)* | Renders exact repository tree count & excluded vendor/binary counts (falls back cleanly for legacy records). |
 > | `result.vulnerabilityCount`, `criticalCount` | ✅ Available | Sourced from OSV.dev dependency audit. |
 > | `result.licenseSpdx` | ✅ Available | Sourced from SPDX license identification. |
-> | `result.sanitizedSecretsCount` | ❌ Unreported | Documents 7-class regex scope + `"Not reported by this analysis"` for numeric count. Strictly zero fabricated counts. |
+> | `result.sanitizedSecretsCount` | ✅ Available *(Phase B+)* | Documents 16-rule / 12+ class regex scope and exact redacted match count & classes (`sanitizedSecretTypes`). |
 > | `result.monetizableOutputs.ruleEvidenceMap` | ❌ Unreported | Lineage is deterministically resolved from AST manifest presence (`package.json`, `tsconfig.json`) and archetype signatures; structural conventions are labeled as **Inferred**. |
 > 
 > ---
@@ -464,6 +464,12 @@ On branch `fix/prelaunch-security`, a pre-launch AppSec & production-readiness a
   - Added `gitcontextgen verify [path]` CLI command ([mcp-server/src/commands/verify.ts](mcp-server/src/commands/verify.ts)) to audit AI-generated diffs/workspaces for credential leaks, broken backtick file references in `CLAUDE.md`/`AGENTS.md`, and `.cursor/rules/*.mdc` drift (`--all` and `--json` supported, non-zero exit when secrets leak).
   - Added Phase 12 QA suite [tests/second-brain-and-trust.test.ts](tests/second-brain-and-trust.test.ts) (registered in [tests/run-all.ts](tests/run-all.ts)) verifying 16-rule secret scrubbing counts, `project_memories` multi-tenant isolation, `buildUniversalLlmPrimer`, SHA-256 Bearer auth + JSON-RPC 2.0 `POST /api/mcp` workflows + token revocation, and `prime`/`verify` CLI execution.
   - Updated [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) with `202612130001_project_memories.sql` & `202612130002_user_mcp_tokens.sql` migrations and `/api/mcp` smoke checks.
+* **Controlled Beta P0 Remediation (December 16, 2026 — Complete):**
+  - `createAdminClient()` ([src/lib/supabase/server.ts](src/lib/supabase/server.ts)) now fails closed with `503` whenever `SUPABASE_SERVICE_ROLE_KEY` is missing, placeholder, or matches `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+  - Secured `public.public_projects` ([supabase/migrations/202612160001_secure_public_projects_view.sql](supabase/migrations/202612160001_secure_public_projects_view.sql)) with `WITH (security_invoker = true)` and revoked `anon` `SELECT` to block anonymous enumeration while preserving owner-scoped reads.
+  - Unlocked Free Local Stdio & outage-resilient mode in [mcp-server/src/index.ts](mcp-server/src/index.ts) and [mcp-server/src/utils/config.ts](mcp-server/src/utils/config.ts) (`503` billing-disabled continuation, `5xx`/network `transientError` survival, no-license local execution).
+  - Restored `fileTreeSummary` & proof receipt persistence/hydration across [src/lib/types.ts](src/lib/types.ts), [src/lib/actions.ts](src/lib/actions.ts), [src/app/api/projects/route.ts](src/app/api/projects/route.ts), [src/app/dashboard/[id]/ProjectDetailClient.tsx](src/app/dashboard/[id]/ProjectDetailClient.tsx), [src/components/HeroSection.tsx](src/components/HeroSection.tsx), and [src/app/[owner]/[repo]/RepoViewClient.tsx](src/app/[owner]/[repo]/RepoViewClient.tsx).
+  - Cleaned up invalid CLI onboarding flags (`--repo`), simulated PID/port diagnostics in [src/components/McpExplorerSandbox.tsx](src/components/McpExplorerSandbox.tsx), and inaccurate copy (`Sonnet 5`/`Opus 5`/private repo/auto-PR/"Zero Permanent Storage") across landing, FAQ, and SEO pages; added `/pricing`, `/privacy`, `/terms` to [src/app/sitemap.ts](src/app/sitemap.ts).
 
 ---
 
@@ -536,7 +542,7 @@ Before running `npm run deploy`, agents must complete the following sequential g
 5. **Gate 5: Edge Asset Size Check**  
    Verify that single static media assets do not exceed Cloudflare's 25MB per-file upload limit (large binary assets like walkthrough videos must be served externally via GitHub raw storage or cloud buckets).
 6. **Gate 6: Live Ops Checklist ([docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md))**  
-   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase migrations (`202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
+   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase migrations (`202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
 
 ---
 

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { sanitizeMcpTextWithAudit } from '../sanitizer.js';
 
 export interface VerifyOptions {
@@ -66,10 +66,22 @@ function collectWorkspaceFiles(dir: string, repoRoot: string, out: string[] = []
   return out;
 }
 
+function isGitIgnored(relPath: string, repoRoot: string): boolean {
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--', relPath], {
+      cwd: repoRoot,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getTargetFiles(repoRoot: string, scanAll: boolean): string[] {
   if (!scanAll) {
     try {
-      const staged = execSync('git diff --cached --name-only', {
+      const staged = execFileSync('git', ['diff', '--cached', '--name-only'], {
         cwd: repoRoot,
         encoding: 'utf-8',
         stdio: ['ignore', 'pipe', 'ignore'],
@@ -77,7 +89,7 @@ function getTargetFiles(repoRoot: string, scanAll: boolean): string[] {
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
-      const modified = execSync('git diff --name-only', {
+      const modified = execFileSync('git', ['diff', '--name-only'], {
         cwd: repoRoot,
         encoding: 'utf-8',
         stdio: ['ignore', 'pipe', 'ignore'],
@@ -97,7 +109,14 @@ function getTargetFiles(repoRoot: string, scanAll: boolean): string[] {
     }
   }
 
-  return collectWorkspaceFiles(repoRoot, repoRoot);
+  return collectWorkspaceFiles(repoRoot, repoRoot).filter((rel) => {
+    // Skip local gitignored .env files so verify --all doesn't fail on a developer's ignored secrets
+    const base = path.basename(rel);
+    if (/^\.env(\..+)?$/i.test(base) && isGitIgnored(rel, repoRoot)) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function findOrphanedReferences(repoRoot: string): Array<{ source: string; refPath: string }> {

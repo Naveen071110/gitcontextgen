@@ -10,9 +10,17 @@ export function generateChangelog(targetPath, fromCommit, tone = 'developer') {
     let commitLogs = '';
     let commitList = [];
     try {
-        const args = fromCommit
-            ? ['log', `${fromCommit}..HEAD`, '--oneline', '-n', '25']
-            : ['log', '-n', '15', '--oneline'];
+        let args;
+        if (fromCommit) {
+            const trimmedCommit = fromCommit.trim();
+            if (!/^[A-Za-z0-9][A-Za-z0-9._\-/~^]{0,127}$/.test(trimmedCommit) || trimmedCommit.includes('..')) {
+                throw new Error(`Input validation failed: Invalid commit reference "${trimmedCommit}". Must be a valid git ref or commit SHA.`);
+            }
+            args = ['log', `${trimmedCommit}..HEAD`, '--oneline', '-n', '25', '--'];
+        }
+        else {
+            args = ['log', '-n', '15', '--oneline', '--'];
+        }
         commitLogs = execFileSync('git', args, {
             cwd: targetPath,
             encoding: 'utf-8',
@@ -22,30 +30,32 @@ export function generateChangelog(targetPath, fromCommit, tone = 'developer') {
             commitList = commitLogs.split('\n').filter(Boolean);
         }
     }
-    catch {
+    catch (err) {
+        if (err instanceof Error && err.message.startsWith('Input validation failed:')) {
+            throw err;
+        }
         commitLogs = '';
     }
     if (commitList.length === 0) {
-        commitList = [
-            'feat: automated repository context synchronization',
-            'fix: refined framework boundary rules and validation',
-            'docs: updated AGENTS.md and architectural specifications',
-        ];
+        const emptyMsg = fromCommit
+            ? `No commits found between ${fromCommit.trim()} and HEAD (or repository has no readable git history).`
+            : 'No git commit history was found in this directory.';
+        return {
+            tone_applied: tone,
+            changelog: `## 📋 Release Notes (0 commits found)\n\n${emptyMsg}`,
+            commitsCount: 0,
+            rawCommits: [],
+        };
     }
     if (tone === 'marketing') {
         const highlights = commitList.slice(0, 5).map((c) => {
             const clean = c.replace(/^[a-f0-9]+\s+/i, '').replace(/^(feat|fix|refactor|chore|docs)(\(.*?\))?:\s*/i, '');
-            return `✨ **${clean.charAt(0).toUpperCase() + clean.slice(1)}**`;
+            return `- **${clean.charAt(0).toUpperCase() + clean.slice(1)}**`;
         });
-        const changelog = `## 🎉 Product Update Highlights
-Experience faster workflows and enhanced stability with our latest release!
+        const changelog = `## Product Update Highlights (${commitList.length} commits parsed)
 
-### 🌟 What's New
-${highlights.join('\n')}
-
-### 🚀 Improved Experience
-- Optimized performance for zero-latency developer interactions.
-- Streamlined configurations with automatic edge synchronization.`;
+### Summary of Recent Changes
+${highlights.join('\n')}`;
         return {
             tone_applied: 'marketing',
             changelog,

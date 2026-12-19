@@ -79,7 +79,7 @@ else {
     program
         .command('rules [path]')
         .description('Outputs high-fidelity AI project rules to stdout or specified file')
-        .option('-f, --format <format>', 'Target format: claude, cursor, copilot, windsurf, universal, agents, agent_readme, wordpress', 'claude')
+        .option('-f, --format <format>', 'Target format: claude, cursor, cursorrules, legacy_cursor, copilot, windsurf, universal, agents, agent_readme, wordpress', 'claude')
         .option('-o, --output <file>', 'File path to write generated rules')
         .action(async (targetPath, options) => {
         try {
@@ -129,6 +129,7 @@ else {
         .option('-y, --yes', 'Alias for --silent')
         .option('--register-all', 'Automatically register MCP server in all detected IDEs')
         .option('--link-rules', 'Automatically establish symlinks between CLAUDE.md and AGENTS.md')
+        .option('--json', 'Output diagnostic report in JSON format')
         .action(async (targetPath, options) => {
         try {
             await executeDoctor(targetPath, options);

@@ -3,6 +3,11 @@
   "version": "1.0.1",
   "description": "Official GitContextGen Model Context Protocol (MCP) Server and CLI for dynamic codebase analysis, IDE rule generation, architecture visualization, changelog synthesis, and WordPress AI, Telex, and WordPress Studio Integration.",
   "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./memory": "./dist/memoryStore.js",
+    "./sanitizer": "./dist/sanitizer.js"
+  },
   "type": "module",
   "bin": {
     "gitcontextgen": "./dist/bin/cli.js",
@@ -14,7 +19,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "build": "tsc",
@@ -29,9 +34,9 @@
       "README.md"
     ],
     "targets": [
-      "node18-linux-x64",
-      "node18-macos-x64",
-      "node18-win-x64"
+      "node22-linux-x64",
+      "node22-macos-x64",
+      "node22-win-x64"
     ],
     "outputPath": "binaries"
   },

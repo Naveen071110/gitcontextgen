@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 export interface LintOptions {
   strict?: boolean;
@@ -26,7 +26,7 @@ export interface LintReport {
 }
 
 const SENSITIVE_FILE_REGEX =
-  /\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|credentials|service-account|master\.key)$/i;
+  /\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|credentials|service-account|master\.key|secrets\.json|credentials\.json|\.npmrc|\.netrc)$/i;
 
 const IGNORE_DIRS = new Set([
   'node_modules',
@@ -48,7 +48,7 @@ const IGNORE_DIRS = new Set([
 function isFileGitIgnored(filePath: string, repoRoot: string): boolean {
   try {
     const rel = path.relative(repoRoot, filePath).replace(/\\/g, '/');
-    execSync(`git check-ignore -q -- "${rel}"`, {
+    execFileSync('git', ['check-ignore', '-q', '--', rel], {
       cwd: repoRoot,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -100,10 +100,12 @@ export async function executeLint(
   const issues: LintIssue[] = [];
   let totalChecks = 0;
 
-  console.log('\n' + '='.repeat(72));
-  console.log('🔍 GitContextGen Continuous Integration Rule & Security Linter');
-  console.log(`📂 Scanning Workspace: ${repoRoot}`);
-  console.log('='.repeat(72) + '\n');
+  if (!options.json) {
+    console.log('\n' + '='.repeat(72));
+    console.log('🔍 GitContextGen Continuous Integration Rule & Security Linter');
+    console.log(`📂 Scanning Workspace: ${repoRoot}`);
+    console.log('='.repeat(72) + '\n');
+  }
 
   // --------------------------------------------------------------------------
   // Vector 1: Cursor Rules Validation (.cursor/rules/*.mdc)
@@ -247,7 +249,7 @@ export async function executeLint(
   totalChecks++;
   let stagedFiles: string[] = [];
   try {
-    const raw = execSync('git diff --cached --name-only', {
+    const raw = execFileSync('git', ['diff', '--cached', '--name-only'], {
       cwd: repoRoot,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -305,7 +307,7 @@ export async function executeLint(
   const durationMs = Date.now() - startTime;
   const errors = issues.filter((i) => i.severity === 'ERROR');
   const warnings = issues.filter((i) => i.severity === 'WARNING');
-  const passed = errors.length === 0;
+  const passed = errors.length === 0 && !(options.strict && warnings.length > 0);
 
   if (options.json) {
     const report: LintReport = {

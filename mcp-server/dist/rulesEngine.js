@@ -6,19 +6,19 @@ export function generateRules(analysis, format) {
     const normalizedFormat = format === 'agents' ? 'universal' : format;
     const name = analysis.name;
     const scripts = analysis.manifest.scripts || {};
-    const deps = analysis.manifest.dependencies || [];
+    const deps = [...(analysis.manifest.dependencies || []), ...(analysis.manifest.devDependencies || [])];
     const ecosystem = analysis.manifest.ecosystem;
-    // Determine ecosystem-appropriate commands
-    let devCmd = 'npm run dev';
-    let buildCmd = 'npm run build';
-    let testCmd = 'npm test';
+    // Determine ecosystem-appropriate commands strictly from detected manifests
+    let devCmd = '# No dev script detected';
+    let buildCmd = '# No build script detected';
+    let testCmd = '# No test script detected';
     if (ecosystem === 'crates.io') {
         devCmd = 'cargo run';
         buildCmd = 'cargo build --release';
         testCmd = 'cargo test';
     }
     else if (ecosystem === 'PyPI') {
-        devCmd = 'python main.py';
+        devCmd = analysis.entryPoints.includes('app.py') ? 'python app.py' : 'python main.py';
         buildCmd = 'pip install -r requirements.txt';
         testCmd = 'pytest';
     }
@@ -27,11 +27,31 @@ export function generateRules(analysis, format) {
         buildCmd = 'go build -v ./...';
         testCmd = 'go test ./...';
     }
+    else if (ecosystem === 'Laravel') {
+        devCmd = 'php artisan serve';
+        buildCmd = 'composer install';
+        testCmd = 'php artisan test';
+    }
+    else if (ecosystem === 'wordpress' && Object.keys(scripts).length === 0) {
+        devCmd = 'wp server';
+        buildCmd = 'composer install';
+        testCmd = 'vendor/bin/phpunit';
+    }
     else {
-        // npm / node
-        devCmd = scripts['dev'] ? `npm run dev` : scripts['start'] ? `npm start` : 'npm run dev';
-        buildCmd = scripts['build'] ? `npm run build` : 'npm run build';
-        testCmd = scripts['test'] ? `npm run test` : scripts['lint'] ? `npm run lint` : 'npm test';
+        // npm / node — only list scripts actually defined in package.json
+        devCmd = scripts['dev']
+            ? 'npm run dev'
+            : scripts['start']
+                ? 'npm start'
+                : '# No dev/start script found in package.json';
+        buildCmd = scripts['build']
+            ? 'npm run build'
+            : '# No build script found in package.json';
+        testCmd = scripts['test']
+            ? 'npm test'
+            : scripts['lint']
+                ? 'npm run lint'
+                : '# No test/lint script found in package.json';
     }
     // Identify framework
     const isNext = deps.includes('next');
@@ -256,7 +276,7 @@ ${analysis.directories.slice(0, 10).map((d) => `- /${d}`).join('\n')}
                     `Primary dev command: ${devCmd}`,
                     `Build command: ${buildCmd}`,
                     `Testing command: ${testCmd}`,
-                    isNext ? 'Framework: Next.js App Router (Turbopack)' : `Ecosystem: ${ecosystem}`,
+                    isNext ? 'Framework: Next.js (App Router)' : `Ecosystem: ${ecosystem}`,
                     'Never expose secret keys or .env variables in code blocks',
                 ],
                 entryPoints: analysis.entryPoints,
@@ -297,8 +317,8 @@ ${deps.slice(0, 15).map((d) => `- \`${d}\``).join('\n')}
 ---
 
 ## 4. Architectural Boundaries & Safety
-${isNext ? '- **Next.js 16 (App Router)**: Enforce RSC patterns. Do not use legacy Pages router methods.' : ''}
-${isReact ? '- **React 19 Hooks**: Prefer native React 19 primitives.' : ''}
+${isNext ? '- **Next.js (App Router)**: Enforce React Server Components where applicable.' : ''}
+${isReact ? '- **React**: Prefer modular functional components and clean hook dependencies.' : ''}
 ${isTailwind ? '- **Tailwind CSS**: Modern CSS tokens and utility classes.' : ''}
 - **Secret Isolation**: Protect \`.env\`, credentials, and private tokens from prompt exposure.
 - **Documentation Integrity**: Retain docstrings and existing architectural comments.

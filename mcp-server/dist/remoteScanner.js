@@ -1,13 +1,17 @@
+const SENSITIVE_FILE_REGEX = /\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|secrets\.json|credentials|credentials\.json|service-account|master\.key|\.npmrc|\.netrc)$/i;
 export function isGitHubUrl(urlOrPath) {
-    return /^https?:\/\/(www\.)?github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+/i.test(urlOrPath.trim());
+    return /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}/i.test(urlOrPath.trim());
 }
 export function parseGitHubUrl(url) {
-    const match = url.match(/github\.com\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)/i);
+    const match = url.match(/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})/i);
     if (!match)
+        return null;
+    const repo = match[2].replace(/\.git$/, '');
+    if (!repo || repo === '.' || repo === '..')
         return null;
     return {
         owner: match[1],
-        repo: match[2].replace(/\.git$/, ''),
+        repo,
     };
 }
 /**
@@ -19,7 +23,9 @@ export async function analyzeRemoteGitHubRepo(url) {
         throw new Error(`Invalid GitHub repository URL: ${url}`);
     }
     const { owner, repo } = parsed;
-    const repoApiUrl = `https://api.github.com/repos/${owner}/${repo}`;
+    const encOwner = encodeURIComponent(owner);
+    const encRepo = encodeURIComponent(repo);
+    const repoApiUrl = `https://api.github.com/repos/${encOwner}/${encRepo}`;
     const headers = {
         'User-Agent': 'GitContextGen-MCP-Server/1.0',
         'Accept': 'application/vnd.github.v3+json',
@@ -40,18 +46,23 @@ export async function analyzeRemoteGitHubRepo(url) {
     }
     const repoData = (await repoRes.json());
     const defaultBranch = repoData.default_branch || 'main';
+    const encBranch = encodeURIComponent(defaultBranch);
     // Fetch Git Tree
-    const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${defaultBranch}?recursive=1`;
+    const treeUrl = `https://api.github.com/repos/${encOwner}/${encRepo}/git/trees/${encBranch}?recursive=1`;
     const treeRes = await fetch(treeUrl, {
         headers,
         signal: AbortSignal.timeout(10000),
     });
     let files = [];
     let directories = [];
+    let treeTruncated = false;
     if (treeRes.ok) {
         const treeData = (await treeRes.json());
+        treeTruncated = Boolean(treeData.truncated);
         if (treeData.tree && Array.isArray(treeData.tree)) {
-            files = treeData.tree.filter((item) => item.type === 'blob').map((item) => item.path);
+            files = treeData.tree
+                .filter((item) => item.type === 'blob' && !SENSITIVE_FILE_REGEX.test(item.path.split('/').pop() || ''))
+                .map((item) => item.path);
             directories = treeData.tree.filter((item) => item.type === 'tree').map((item) => item.path);
         }
     }
@@ -67,7 +78,7 @@ export async function analyzeRemoteGitHubRepo(url) {
     if (files.includes('package.json')) {
         ecosystem = 'npm';
         try {
-            const rawPkg = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/package.json`, {
+            const rawPkg = await fetch(`https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encBranch}/package.json`, {
                 headers,
                 signal: AbortSignal.timeout(10000),
             });
@@ -86,6 +97,24 @@ export async function analyzeRemoteGitHubRepo(url) {
     }
     else if (files.includes('pyproject.toml') || files.includes('requirements.txt')) {
         ecosystem = 'PyPI';
+        const targetPy = files.includes('pyproject.toml') ? 'pyproject.toml' : 'requirements.txt';
+        try {
+            const rawPy = await fetch(`https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encBranch}/${targetPy}`, {
+                headers,
+                signal: AbortSignal.timeout(10000),
+            });
+            if (rawPy.ok) {
+                manifestContent = await rawPy.text();
+                if (targetPy === 'requirements.txt') {
+                    for (const line of manifestContent.split('\n')) {
+                        const t = line.trim();
+                        if (t && !t.startsWith('#'))
+                            dependencies.push(t.split(/[=<>~]/)[0].trim());
+                    }
+                }
+            }
+        }
+        catch { }
     }
     else if (files.includes('Cargo.toml')) {
         ecosystem = 'crates.io';
@@ -93,12 +122,15 @@ export async function analyzeRemoteGitHubRepo(url) {
     else if (files.includes('go.mod')) {
         ecosystem = 'Go';
     }
+    else if (files.includes('artisan') && files.includes('composer.json')) {
+        ecosystem = 'Laravel';
+    }
     // Fetch README if present
     let readmeContent = '';
     const readmeFile = files.find((f) => /^readme(\.md)?$/i.test(f));
     if (readmeFile) {
         try {
-            const rawReadme = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${readmeFile}`, {
+            const rawReadme = await fetch(`https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encBranch}/${readmeFile.split('/').map(encodeURIComponent).join('/')}`, {
                 headers,
                 signal: AbortSignal.timeout(10000),
             });
@@ -126,7 +158,7 @@ export async function analyzeRemoteGitHubRepo(url) {
         // Check style.css for Theme Name
         if (hasStyleCss) {
             try {
-                const rawStyle = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/style.css`, {
+                const rawStyle = await fetch(`https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encBranch}/style.css`, {
                     headers,
                     signal: AbortSignal.timeout(10000),
                 });
@@ -145,7 +177,7 @@ export async function analyzeRemoteGitHubRepo(url) {
         if (!wpName && phpFiles.length > 0) {
             for (const phpFile of phpFiles.slice(0, 3)) {
                 try {
-                    const rawPhp = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${phpFile}`, {
+                    const rawPhp = await fetch(`https://raw.githubusercontent.com/${encOwner}/${encRepo}/${encBranch}/${encodeURIComponent(phpFile)}`, {
                         headers,
                         signal: AbortSignal.timeout(10000),
                     });
@@ -187,7 +219,7 @@ export async function analyzeRemoteGitHubRepo(url) {
         name: wpDetection?.name || repo,
         filesIndexed: files.length,
         directories: directories.slice(0, 30),
-        entryPoints: files.filter((f) => /^(src\/)?(index|main|app\/page|functions)\.(tsx|jsx|ts|js|py|rs|go|php)$/i.test(f)),
+        entryPoints: files.filter((f) => /^(artisan|block\.json|src\/app\/layout\.(tsx|jsx|ts|js)|(?:src\/)?(index|main|app\/page|functions)\.(tsx|jsx|ts|js|py|rs|go|php))$/i.test(f)),
         manifest: {
             ecosystem,
             dependencies,
@@ -195,7 +227,9 @@ export async function analyzeRemoteGitHubRepo(url) {
             scripts,
             manifestContent: manifestContent.slice(0, 2000),
         },
-        fileTreeSummary: files.slice(0, 150).join('\n'),
+        fileTreeSummary: files.length > 150 || treeTruncated
+            ? `${files.slice(0, 150).join('\n')}\n... and ${treeTruncated ? 'additional' : files.length - 150} more files${treeTruncated ? ' (GitHub tree API truncated large repo)' : ''}`
+            : files.join('\n'),
         readmeContent: readmeContent.slice(0, 3000),
         licenseSpdx: repoData.license?.spdx_id || undefined,
         wordpress: wpDetection,

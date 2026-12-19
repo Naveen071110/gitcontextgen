@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as readline from 'readline/promises';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { detectWordPress } from '../analyzer/detector.js';
 
 export interface DoctorOptions {
@@ -34,10 +34,12 @@ export interface DoctorReport {
  * Checks if a CLI command is available in system PATH
  */
 function isCommandAvailable(command: string): boolean {
+  if (!/^[A-Za-z0-9._-]+$/.test(command)) return false;
   try {
     const isWindows = process.platform === 'win32';
-    const checkCmd = isWindows ? `where ${command}` : `which ${command}`;
-    execSync(checkCmd, { stdio: ['ignore', 'pipe', 'ignore'] });
+    execFileSync(isWindows ? 'where' : 'which', [command], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     return true;
   } catch {
     return false;
@@ -152,22 +154,31 @@ export function auditInstalledIDEs(workspaceDir: string): Record<string, IdeDete
 export function registerClaudeCodeMcp(): boolean {
   try {
     const configPath = path.join(os.homedir(), '.claude.json');
-    let config: any = {};
+    let config: Record<string, unknown> = {};
     if (fs.existsSync(configPath)) {
       try {
-        config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return false;
+        }
+        config = parsed as Record<string, unknown>;
       } catch {
-        config = {};
+        // Never overwrite an existing unparseable user config file
+        return false;
       }
     }
-    if (!config.mcpServers || typeof config.mcpServers !== 'object') {
-      config.mcpServers = {};
-    }
-    config.mcpServers.gitcontextgen = {
+    const existingServers =
+      config.mcpServers && typeof config.mcpServers === 'object' && !Array.isArray(config.mcpServers)
+        ? (config.mcpServers as Record<string, unknown>)
+        : {};
+    existingServers.gitcontextgen = {
       command: 'gitcontextgen',
       args: ['mcp'],
     };
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    config.mcpServers = existingServers;
+    const tmpPath = `${configPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(config, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, configPath);
     return true;
   } catch {
     return false;
@@ -181,25 +192,35 @@ export function registerClaudeDesktopMcp(): boolean {
   try {
     const configPath = getClaudeDesktopConfigPath();
     const configDir = path.dirname(configPath);
-    if (!fs.existsSync(configDir)) {
-      fs.mkdirSync(configDir, { recursive: true });
+    // Only register when Claude Desktop already appears installed (dir or config exists)
+    if (!fs.existsSync(configDir) && !fs.existsSync(configPath)) {
+      return false;
     }
-    let config: any = {};
+    let config: Record<string, unknown> = {};
     if (fs.existsSync(configPath)) {
       try {
-        config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return false;
+        }
+        config = parsed as Record<string, unknown>;
       } catch {
-        config = {};
+        // Never overwrite an existing unparseable user config file
+        return false;
       }
     }
-    if (!config.mcpServers || typeof config.mcpServers !== 'object') {
-      config.mcpServers = {};
-    }
-    config.mcpServers.gitcontextgen = {
+    const existingServers =
+      config.mcpServers && typeof config.mcpServers === 'object' && !Array.isArray(config.mcpServers)
+        ? (config.mcpServers as Record<string, unknown>)
+        : {};
+    existingServers.gitcontextgen = {
       command: 'gitcontextgen',
       args: ['mcp'],
     };
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    config.mcpServers = existingServers;
+    const tmpPath = `${configPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(config, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, configPath);
     return true;
   } catch {
     return false;
@@ -212,10 +233,11 @@ export function registerClaudeDesktopMcp(): boolean {
 export function safelyEstablishSymlink(
   sourcePath: string,
   linkPath: string
-): { success: boolean; type: 'symlink' | 'hardlink' | 'copy'; error?: string } {
+): { success: boolean; type: 'symlink' | 'hardlink' | 'copy' | 'existing'; error?: string } {
   try {
     if (fs.existsSync(linkPath)) {
-      return { success: true, type: 'symlink' };
+      const stat = fs.lstatSync(linkPath);
+      return { success: true, type: stat.isSymbolicLink() ? 'symlink' : 'existing' };
     }
     // Attempt standard symlink first
     try {
@@ -250,19 +272,24 @@ export async function executeDoctor(
   const symlinksCreated: string[] = [];
   const recommendations: string[] = [];
 
-  console.log('\n' + '='.repeat(72));
-  console.log('🩺 GitContextGen $299 Client Onboarding & System Doctor');
-  console.log(`🚀 Auditing Workspace: ${workspaceDir}`);
-  console.log('='.repeat(72));
+  const isJson = Boolean(options.json);
+  const log = (...args: unknown[]) => {
+    if (!isJson) console.log(...args);
+  };
+
+  log('\n' + '='.repeat(72));
+  log('🩺 GitContextGen Workspace & MCP System Doctor');
+  log(`🚀 Auditing Workspace: ${workspaceDir}`);
+  log('='.repeat(72));
 
   // 1. Audit Developer IDEs
-  console.log('\n🖥️  Step 1: Developer IDE & Terminal Engine Detection:');
+  log('\n🖥️  Step 1: Developer IDE & Terminal Engine Detection:');
   const ides = auditInstalledIDEs(workspaceDir);
 
-  for (const [key, ide] of Object.entries(ides)) {
+  for (const [, ide] of Object.entries(ides)) {
     const badge = ide.detected ? '✅' : '⚪';
     const statusText = ide.detected ? 'Active / Detected' : 'Not installed';
-    console.log(`   ${badge} ${ide.name.padEnd(36)} [${statusText}]`);
+    log(`   ${badge} ${ide.name.padEnd(36)} [${statusText}]`);
   }
 
   let rl: readline.Interface | null = null;
@@ -281,97 +308,100 @@ export async function executeDoctor(
 
   try {
     // 2. Automated MCP Client Registration
-    console.log('\n🔌 Step 2: Automated Model Context Protocol (MCP) Registration:');
+    log('\n🔌 Step 2: Automated Model Context Protocol (MCP) Registration:');
 
     // Register in Claude Code
-    let shouldRegisterClaudeCode = true;
-    if (!isAuto && !options.registerAll) {
+    let shouldRegisterClaudeCode = !isJson;
+    if (!isAuto && !isJson && !options.registerAll) {
       shouldRegisterClaudeCode = await ask('   ↳ Register MCP server in Claude Code CLI (~/.claude.json)? [Y/n]: ', true);
+    } else if (options.registerAll) {
+      shouldRegisterClaudeCode = true;
     }
     if (shouldRegisterClaudeCode) {
       const ok = registerClaudeCodeMcp();
       if (ok) {
         mcpRegistered.push('Claude Code (~/.claude.json)');
-        console.log('   ✅ Registered in Claude Code CLI (~/.claude.json)');
+        log('   ✅ Registered in Claude Code CLI (~/.claude.json)');
       } else {
-        recommendations.push('Manually verify permissions on ~/.claude.json.');
+        recommendations.push('Manually verify ~/.claude.json is valid JSON and writable.');
       }
     }
 
-    // Register in Claude Desktop
-    let shouldRegisterDesktop = true;
-    if (!isAuto && !options.registerAll) {
+    // Register in Claude Desktop (only when detected)
+    let shouldRegisterDesktop = ides.claudeDesktop.detected && !isJson;
+    if (ides.claudeDesktop.detected && !isAuto && !isJson && !options.registerAll) {
       shouldRegisterDesktop = await ask('   ↳ Register MCP server in Claude Desktop application? [Y/n]: ', true);
+    } else if (options.registerAll && ides.claudeDesktop.detected) {
+      shouldRegisterDesktop = true;
     }
     if (shouldRegisterDesktop) {
       const ok = registerClaudeDesktopMcp();
       if (ok) {
         mcpRegistered.push(`Claude Desktop (${getClaudeDesktopConfigPath()})`);
-        console.log(`   ✅ Registered in Claude Desktop (${getClaudeDesktopConfigPath()})`);
+        log(`   ✅ Registered in Claude Desktop (${getClaudeDesktopConfigPath()})`);
       } else {
-        recommendations.push('Could not write Claude Desktop config. Verify directory permissions.');
+        recommendations.push('Could not update Claude Desktop config (file unparseable or not writable).');
       }
+    } else if (!ides.claudeDesktop.detected) {
+      log('   ⚪ Claude Desktop not detected — skipped config creation.');
     }
 
     // 3. Symlink Portability Engine
-    console.log('\n🔗 Step 3: Symlink Portability & Rule Sync Engine:');
+    log('\n🔗 Step 3: Symlink Portability & Rule Sync Engine:');
     const claudePath = path.join(workspaceDir, 'CLAUDE.md');
     const agentsPath = path.join(workspaceDir, 'AGENTS.md');
     const hasClaude = fs.existsSync(claudePath);
     const hasAgents = fs.existsSync(agentsPath);
 
     if (hasClaude && !hasAgents) {
-      let shouldLink = true;
-      if (!isAuto && !options.linkRules) {
-        shouldLink = await ask('   ↳ AGENTS.md missing. Symlink AGENTS.md -> CLAUDE.md for multi-agent parity? [Y/n]: ', true);
+      let shouldLink = !isJson;
+      if (!isAuto && !isJson && !options.linkRules) {
+        shouldLink = await ask('   ↳ AGENTS.md missing. Link AGENTS.md -> CLAUDE.md for multi-agent parity? [Y/n]: ', true);
+      } else if (options.linkRules) {
+        shouldLink = true;
       }
       if (shouldLink) {
         const res = safelyEstablishSymlink(claudePath, agentsPath);
         if (res.success) {
           symlinksCreated.push(`AGENTS.md -> CLAUDE.md (${res.type})`);
-          console.log(`   ✅ Created bidirectional rule link: AGENTS.md -> CLAUDE.md [${res.type}]`);
+          const desc = res.type === 'copy' ? 'copied snapshot (changes do not auto-sync)' : res.type;
+          log(`   ✅ Linked AGENTS.md -> CLAUDE.md [${desc}]`);
         }
       }
     } else if (hasAgents && !hasClaude) {
-      let shouldLink = true;
-      if (!isAuto && !options.linkRules) {
-        shouldLink = await ask('   ↳ CLAUDE.md missing. Symlink CLAUDE.md -> AGENTS.md for Claude CLI parity? [Y/n]: ', true);
+      let shouldLink = !isJson;
+      if (!isAuto && !isJson && !options.linkRules) {
+        shouldLink = await ask('   ↳ CLAUDE.md missing. Link CLAUDE.md -> AGENTS.md for Claude CLI parity? [Y/n]: ', true);
+      } else if (options.linkRules) {
+        shouldLink = true;
       }
       if (shouldLink) {
         const res = safelyEstablishSymlink(agentsPath, claudePath);
         if (res.success) {
           symlinksCreated.push(`CLAUDE.md -> AGENTS.md (${res.type})`);
-          console.log(`   ✅ Created bidirectional rule link: CLAUDE.md -> AGENTS.md [${res.type}]`);
+          const desc = res.type === 'copy' ? 'copied snapshot (changes do not auto-sync)' : res.type;
+          log(`   ✅ Linked CLAUDE.md -> AGENTS.md [${desc}]`);
         }
       }
     } else if (hasClaude && hasAgents) {
-      console.log('   ✅ Rule Symmetry Verified: Both CLAUDE.md and AGENTS.md are active in workspace.');
+      log('   ✅ Rule Symmetry Verified: Both CLAUDE.md and AGENTS.md are active in workspace.');
     } else {
-      console.log('   ⚪ Neither CLAUDE.md nor AGENTS.md exist yet. Run "gitcontextgen init" to generate.');
+      log('   ⚪ Neither CLAUDE.md nor AGENTS.md exist yet. Run "gitcontextgen init" to generate.');
       recommendations.push('Execute "gitcontextgen init" to bootstrap synchronized base rules.');
     }
 
-    // 4. Calculate Health Score
-    let score = 70;
-    if (mcpRegistered.length >= 2) score += 15;
-    else if (mcpRegistered.length === 1) score += 10;
-    if (hasClaude || hasAgents) score += 10;
-    if (fs.existsSync(path.join(workspaceDir, '.cursor', 'rules'))) score += 5;
+    // 4. Calculate Health Score from actual detected checks (0-100)
+    const detectedCount = Object.values(ides).filter((i) => i.detected).length;
+    let score = 0;
+    if (detectedCount > 0) score += 20;
+    if (fs.existsSync(path.join(workspaceDir, '.git'))) score += 15;
+    if (mcpRegistered.length >= 2) score += 30;
+    else if (mcpRegistered.length === 1) score += 20;
+    if (hasClaude && hasAgents) score += 20;
+    else if (hasClaude || hasAgents) score += 10;
+    if (fs.existsSync(path.join(workspaceDir, '.cursor', 'rules'))) score += 15;
 
-    console.log('\n' + '='.repeat(72));
-    console.log(`🎯 Client Onboarding Readiness Score: ${score}/100`);
-    console.log(`   - Active IDE Integrations: ${Object.values(ides).filter((i) => i.detected).length}`);
-    console.log(`   - Automated MCP Connections: ${mcpRegistered.length}`);
-    console.log(`   - Cross-Tool Rule Links: ${symlinksCreated.length}`);
-    if (recommendations.length > 0) {
-      console.log('\n💡 Next Steps for Client Team:');
-      for (const rec of recommendations) {
-        console.log(`   • ${rec}`);
-      }
-    }
-    console.log('='.repeat(72) + '\n');
-
-    return {
+    const report: DoctorReport = {
       workspace: workspaceDir,
       score,
       ides,
@@ -379,6 +409,26 @@ export async function executeDoctor(
       symlinksCreated,
       recommendations,
     };
+
+    if (isJson) {
+      console.log(JSON.stringify(report, null, 2));
+      return report;
+    }
+
+    log('\n' + '='.repeat(72));
+    log(`🎯 Onboarding Readiness Score: ${score}/100`);
+    log(`   - Active IDE Integrations: ${detectedCount}`);
+    log(`   - Automated MCP Connections: ${mcpRegistered.length}`);
+    log(`   - Cross-Tool Rule Links: ${symlinksCreated.length}`);
+    if (recommendations.length > 0) {
+      log('\n💡 Next Steps:');
+      for (const rec of recommendations) {
+        log(`   • ${rec}`);
+      }
+    }
+    log('='.repeat(72) + '\n');
+
+    return report;
   } finally {
     if (rl) {
       rl.close();

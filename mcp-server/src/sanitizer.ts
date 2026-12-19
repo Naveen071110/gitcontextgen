@@ -30,6 +30,11 @@ const SECRET_RULES: Array<{ label: string; pattern: RegExp; replacement: string 
     replacement: '[REDACTED_PRIVATE_KEY_BLOCK]',
   },
   {
+    label: 'Database Connection URI',
+    pattern: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis(?:s)?):\/\/[^:\s'"`]+:[^@\s'"`]+@[^\s'"`]+/gi,
+    replacement: '[REDACTED_DB_URI]',
+  },
+  {
     label: 'Environment Secret Assignment',
     pattern: /^([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIALS|DSN)[A-Z0-9_]*)\s*=\s*['"]?(?!\[REDACTED)[^\s\r\n'"]{8,}['"]?/gm,
     replacement: '$1=[REDACTED_ENV_SECRET]',

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import { sanitizeMcpText } from './sanitizer.js';
 /**
  * Normalizes a repository path or identifier into a canonical repo_id
  */
@@ -9,10 +10,25 @@ export function normalizeRepoId(targetPath) {
     if (!targetPath || targetPath === '.' || targetPath === './') {
         return path.basename(process.cwd()).toLowerCase();
     }
-    const cleaned = targetPath.trim().replace(/\/$/, '');
-    const ghMatch = cleaned.match(/(?:github\.com\/)?([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)/);
-    if (ghMatch) {
-        return `${ghMatch[1]}/${ghMatch[2].replace(/\.git$/, '')}`.toLowerCase();
+    const cleaned = targetPath.trim().replace(/[\\/]+$/, '');
+    // Explicit GitHub URL
+    const ghUrlMatch = cleaned.match(/^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?$/i);
+    if (ghUrlMatch) {
+        return `${ghUrlMatch[1]}/${ghUrlMatch[2]}`.toLowerCase();
+    }
+    // Bare owner/repo identifier (only if not a local path / drive path / existing dir)
+    const isLocalLike = cleaned.startsWith('/') ||
+        cleaned.startsWith('./') ||
+        cleaned.startsWith('../') ||
+        cleaned.startsWith('~') ||
+        /^[A-Za-z]:[\\/]/.test(cleaned) ||
+        cleaned.includes('\\') ||
+        fs.existsSync(cleaned);
+    if (!isLocalLike) {
+        const bareMatch = cleaned.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/);
+        if (bareMatch) {
+            return `${bareMatch[1]}/${bareMatch[2]}`.toLowerCase();
+        }
     }
     return path.basename(path.resolve(cleaned)).toLowerCase();
 }
@@ -57,6 +73,32 @@ export function getMemoryDbPath(repoPath = process.cwd()) {
 // Cache drivers per dbPath so a long-lived multi-repo process never cross-writes
 // one repo's memory into another repo's database file.
 const cachedDrivers = new Map();
+export function closeMemoryStore(dbPath) {
+    if (dbPath) {
+        const d = cachedDrivers.get(dbPath);
+        if (d) {
+            try {
+                d.close?.();
+            }
+            catch { }
+            cachedDrivers.delete(dbPath);
+        }
+        return;
+    }
+    for (const [k, d] of cachedDrivers.entries()) {
+        try {
+            d.close?.();
+        }
+        catch { }
+        cachedDrivers.delete(k);
+    }
+}
+export function closeAllMemoryStores() {
+    closeMemoryStore();
+}
+process.once('exit', () => {
+    closeAllMemoryStores();
+});
 async function getDatabaseDriver(dbPath) {
     const cached = cachedDrivers.get(dbPath);
     if (cached)
@@ -77,6 +119,12 @@ async function getDatabaseDriver(dbPath) {
                 const stmt = db.prepare(sql);
                 return stmt.all(...params);
             },
+            close: () => {
+                try {
+                    db.close();
+                }
+                catch { }
+            },
         };
         cachedDrivers.set(dbPath, driver);
         return driver;
@@ -84,51 +132,73 @@ async function getDatabaseDriver(dbPath) {
     catch {
         // node:sqlite not available
     }
-    // Resilient JSON store fallback
+    // Resilient atomic JSON store fallback
     const jsonPath = dbPath.replace(/\.db$/, '.json');
+    const writeJsonAtomic = (memories) => {
+        const dir = path.dirname(jsonPath);
+        if (!fs.existsSync(dir))
+            fs.mkdirSync(dir, { recursive: true });
+        const tmpPath = `${jsonPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(2).toString('hex')}.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify(memories, null, 2), 'utf-8');
+        fs.renameSync(tmpPath, jsonPath);
+    };
+    const readJsonSafe = () => {
+        if (!fs.existsSync(jsonPath))
+            return [];
+        try {
+            const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+            return Array.isArray(parsed) ? parsed : [];
+        }
+        catch (err) {
+            console.warn(`[MemoryStore JSON fallback] Could not parse ${jsonPath}:`, err instanceof Error ? err.message : err);
+            return [];
+        }
+    };
     const driver = {
         engine: 'fallback_json',
         exec: () => { },
         run: (sql, params) => {
-            try {
-                let memories = [];
-                if (fs.existsSync(jsonPath)) {
-                    memories = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-                }
-                if (sql.includes('INSERT')) {
-                    // Mirrors the INSERT column order:
-                    // (id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent)
-                    const [id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent] = params;
-                    const now = new Date().toISOString();
-                    memories.push({
-                        id,
-                        repo_id,
-                        session_id: session_id ?? null,
-                        category,
-                        memory_type: memory_type ?? null,
-                        topic,
-                        content,
-                        tags: tags ?? null,
-                        commit_sha: commit_sha ?? null,
-                        created_at: now,
-                        updated_at: now,
-                        source_agent: source_agent || 'mcp_client',
-                    });
-                    fs.writeFileSync(jsonPath, JSON.stringify(memories, null, 2), 'utf-8');
+            const upper = sql.trim().toUpperCase();
+            const memories = readJsonSafe();
+            if (upper.startsWith('INSERT')) {
+                const [id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent] = params;
+                const now = new Date().toISOString();
+                memories.push({
+                    id,
+                    repo_id,
+                    session_id: session_id ?? undefined,
+                    category,
+                    memory_type: memory_type ?? undefined,
+                    topic,
+                    content,
+                    tags: tags ?? undefined,
+                    commit_sha: commit_sha ?? undefined,
+                    created_at: now,
+                    updated_at: now,
+                    source_agent: source_agent || 'mcp_client',
+                });
+                writeJsonAtomic(memories);
+            }
+            else if (upper.startsWith('UPDATE')) {
+                const [topic, content, category, updated_at, id, repo_id] = params;
+                const idx = memories.findIndex((m) => m.id === id && m.repo_id === repo_id);
+                if (idx >= 0) {
+                    memories[idx] = { ...memories[idx], topic, content, category, updated_at };
+                    writeJsonAtomic(memories);
                 }
             }
-            catch { }
+            else if (upper.startsWith('DELETE')) {
+                const [id, repo_id] = params;
+                const next = memories.filter((m) => !(m.id === id && m.repo_id === repo_id));
+                if (next.length !== memories.length) {
+                    writeJsonAtomic(next);
+                }
+            }
         },
         query: (_sql, _params) => {
-            try {
-                if (fs.existsSync(jsonPath)) {
-                    const memories = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-                    return memories;
-                }
-            }
-            catch { }
-            return [];
+            return readJsonSafe();
         },
+        close: () => { },
     };
     cachedDrivers.set(dbPath, driver);
     return driver;
@@ -183,7 +253,7 @@ export async function rememberMemory(input, repoPath = process.cwd()) {
     const driver = await initMemoryStore(repoPath);
     const repo_id = input.repo_id || normalizeRepoId(repoPath);
     const id = 'mem_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex');
-    const source_agent = input.source_agent || 'mcp_client';
+    const source_agent = sanitizeMcpText(input.source_agent || 'mcp_client').slice(0, 64);
     let formattedContent = input.content || '';
     if (input.decision_summary || input.code_rationale) {
         formattedContent = [
@@ -194,19 +264,23 @@ export async function rememberMemory(input, repoPath = process.cwd()) {
             .filter(Boolean)
             .join('\n\n');
     }
-    if (input.tags && input.tags.length > 0) {
+    const safeTags = Array.isArray(input.tags)
+        ? input.tags.slice(0, 20).map((t) => sanitizeMcpText(String(t)).slice(0, 64))
+        : undefined;
+    if (safeTags && safeTags.length > 0) {
         formattedContent = formattedContent
-            ? `${formattedContent}\n\nTags: ${input.tags.join(', ')}`
-            : `Tags: ${input.tags.join(', ')}`;
+            ? `${formattedContent}\n\nTags: ${safeTags.join(', ')}`
+            : `Tags: ${safeTags.join(', ')}`;
     }
+    const sanitizedContent = sanitizeMcpText(formattedContent);
     const category = input.category || input.memory_type || 'architecture';
     const memory_type = input.memory_type || category;
-    const topic = (input.topic || input.key || 'Agent Memory').trim();
-    const tagsStr = input.tags ? JSON.stringify(input.tags) : null;
-    const session_id = input.session_id || null;
-    const commit_sha = input.commit_sha || null;
+    const topic = sanitizeMcpText((input.topic || input.key || 'Agent Memory').trim()).slice(0, 200);
+    const tagsStr = safeTags ? JSON.stringify(safeTags) : null;
+    const session_id = input.session_id ? sanitizeMcpText(input.session_id).slice(0, 128) : null;
+    const commit_sha = input.commit_sha ? sanitizeMcpText(input.commit_sha).slice(0, 64) : null;
     driver.run(`INSERT INTO agent_memories (id, repo_id, session_id, category, memory_type, topic, content, tags, commit_sha, source_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, repo_id, session_id, category, memory_type, topic, formattedContent, tagsStr, commit_sha, source_agent]);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, repo_id, session_id, category, memory_type, topic, sanitizedContent, tagsStr, commit_sha, source_agent]);
     return {
         id,
         repo_id,
@@ -214,13 +288,38 @@ export async function rememberMemory(input, repoPath = process.cwd()) {
         category,
         memory_type,
         topic,
-        content: formattedContent,
+        content: sanitizedContent,
         tags: tagsStr || undefined,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         commit_sha: commit_sha || undefined,
         source_agent,
     };
+}
+/**
+ * Updates an existing memory record strictly scoped to repo_id
+ */
+export async function updateMemory(id, updates, repoId, repoPath = process.cwd()) {
+    const driver = await initMemoryStore(repoPath);
+    const canonicalRepoId = repoId || normalizeRepoId(repoPath);
+    const existing = (await recallMemories({ repo_id: canonicalRepoId, limit: 50 }, repoPath)).find((m) => m.id === id);
+    if (!existing)
+        return false;
+    const nextTopic = sanitizeMcpText((updates.topic ?? existing.topic).trim()).slice(0, 200);
+    const nextContent = sanitizeMcpText(updates.content ?? existing.content);
+    const nextCategory = updates.category ?? existing.category;
+    const updatedAt = new Date().toISOString();
+    driver.run('UPDATE agent_memories SET topic = ?, content = ?, category = ?, updated_at = ? WHERE id = ? AND repo_id = ?', [nextTopic, nextContent, nextCategory, updatedAt, id, canonicalRepoId]);
+    return true;
+}
+/**
+ * Deletes a memory record strictly scoped to repo_id
+ */
+export async function deleteMemory(id, repoId, repoPath = process.cwd()) {
+    const driver = await initMemoryStore(repoPath);
+    const canonicalRepoId = repoId || normalizeRepoId(repoPath);
+    driver.run('DELETE FROM agent_memories WHERE id = ? AND repo_id = ?', [id, canonicalRepoId]);
+    return true;
 }
 /**
  * Lists stored agent memories with optional category and limit filters
@@ -249,6 +348,7 @@ export async function recallMemories(input, repoPath = process.cwd()) {
             }
             return true;
         })
+            .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
             .slice(0, limit);
     }
     let sql = 'SELECT * FROM agent_memories WHERE repo_id = ?';
@@ -270,31 +370,38 @@ export async function recallMemories(input, repoPath = process.cwd()) {
  * Auto-Capture: Logs git commit message summaries automatically during tool executions
  */
 export async function autoCaptureCommit(repoId, commitMsg, author, repoPath = process.cwd()) {
-    const topic = commitMsg.split('\n')[0].slice(0, 120);
-    const existing = await recallMemories({ repo_id: repoId, query: topic, limit: 1 }, repoPath);
-    if (existing.length > 0)
-        return;
+    const shortLine = sanitizeMcpText(commitMsg.split('\n')[0].slice(0, 120));
+    const fullTopic = `Git Commit: ${shortLine}`;
+    const existing = await recallMemories({ repo_id: repoId, query: fullTopic, limit: 20 }, repoPath);
+    if (existing.some((m) => m.topic === fullTopic))
+        return false;
     await rememberMemory({
         repo_id: repoId,
         category: commitMsg.includes('fix') ? 'bug_fix' : 'convention',
-        topic: `Git Commit: ${topic}`,
+        topic: fullTopic,
         decision_summary: commitMsg,
-        code_rationale: `Automated git commit capture by ${author || 'developer'}.`,
+        code_rationale: `Automated git commit capture by ${sanitizeMcpText(author || 'developer')}.`,
         source_agent: 'auto_git_observer',
     }, repoPath);
+    return true;
 }
 /**
- * Auto-Capture: Logs dependency modifications
+ * Auto-Capture: Logs dependency modifications (deduplicated by exact topic)
  */
 export async function autoCaptureDependencyUpdate(repoId, depName, version, repoPath = process.cwd()) {
+    const fullTopic = sanitizeMcpText(`Dependency Tracked: ${depName}@${version}`);
+    const existing = await recallMemories({ repo_id: repoId, query: fullTopic, limit: 20 }, repoPath);
+    if (existing.some((m) => m.topic === fullTopic))
+        return false;
     await rememberMemory({
         repo_id: repoId,
         category: 'env_config',
-        topic: `Dependency Tracked: ${depName}@${version}`,
+        topic: fullTopic,
         decision_summary: `Added or verified dependency package boundary.`,
         code_rationale: `Enforces locked manifest boundaries.`,
         source_agent: 'auto_manifest_observer',
     }, repoPath);
+    return true;
 }
 /**
  * Auto-Capture: Logs AST rule modifications
@@ -322,14 +429,34 @@ export async function getMemoryStats(repoId, repoPath = process.cwd()) {
         convention: 0,
         env_config: 0,
     };
-    const memories = await recallMemories({ repo_id: canonicalRepoId, limit: 50 }, repoPath);
-    memories.forEach((m) => {
-        categories[m.category] = (categories[m.category] || 0) + 1;
-    });
+    if (driver.engine === 'fallback_json') {
+        const all = driver
+            .query('', [])
+            .filter((m) => m.repo_id === canonicalRepoId)
+            .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+        for (const m of all) {
+            categories[m.category] = (categories[m.category] || 0) + 1;
+        }
+        return {
+            totalMemories: all.length,
+            categories,
+            lastUpdated: all[0]?.updated_at,
+            dbPath,
+            engine: driver.engine,
+        };
+    }
+    const rows = driver.query('SELECT category, COUNT(*) AS cnt FROM agent_memories WHERE repo_id = ? GROUP BY category', [canonicalRepoId]);
+    let totalMemories = 0;
+    for (const r of rows) {
+        const c = Number(r.cnt) || 0;
+        categories[r.category] = c;
+        totalMemories += c;
+    }
+    const latestRows = driver.query('SELECT MAX(updated_at) AS latest FROM agent_memories WHERE repo_id = ?', [canonicalRepoId]);
     return {
-        totalMemories: memories.length,
+        totalMemories,
         categories,
-        lastUpdated: memories[0]?.updated_at,
+        lastUpdated: latestRows[0]?.latest || undefined,
         dbPath,
         engine: driver.engine,
     };

@@ -56,10 +56,9 @@ export async function executeInit(options: InitOptions = {}): Promise<void> {
   let activeLicense = process.env.GITCONTEXTGEN_LICENSE_KEY || existingConfig.licenseKey;
   if (!activeLicense) {
     if (!isAuto && rl) {
-      console.log('\n🔑 Dodo Payments License Key Required for MCP Daemon:');
-      console.log('   The local Model Context Protocol server requires an active Pro/Agency tier.');
-      console.log('   Purchase or view your license: https://gitcontextgen.com#pricing');
-      const inputKey = await rl.question('\nEnter your Dodo Payments License Key (or press Enter to skip): ');
+      console.log('\n🔑 Optional License Key Configuration:');
+      console.log('   The local Model Context Protocol (MCP) server works free locally with no license key required.');
+      const inputKey = await rl.question('\nEnter an optional license key (or press Enter to skip): ');
       if (inputKey.trim()) {
         activeLicense = inputKey.trim();
         console.log('⏳ Validating license key...');
@@ -158,26 +157,38 @@ export async function executeInit(options: InitOptions = {}): Promise<void> {
     if (registerClaude) {
       try {
         let claudeConfig: Record<string, any> = {};
+        let canWriteClaudeConfig = true;
         if (fs.existsSync(claudeConfigPath)) {
           try {
             const raw = fs.readFileSync(claudeConfigPath, 'utf-8');
-            claudeConfig = JSON.parse(raw);
-          } catch {
-            claudeConfig = {};
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+              throw new Error('Root JSON value must be an object');
+            }
+            claudeConfig = parsed;
+          } catch (parseErr: unknown) {
+            console.warn(
+              `⚠️  Existing ${claudeConfigPath} could not be parsed as valid JSON (${(parseErr as Error).message}). Skipping update to avoid overwriting your configuration.`
+            );
+            canWriteClaudeConfig = false;
           }
         }
 
-        if (!claudeConfig.mcpServers || typeof claudeConfig.mcpServers !== 'object') {
-          claudeConfig.mcpServers = {};
+        if (canWriteClaudeConfig) {
+          if (!claudeConfig.mcpServers || typeof claudeConfig.mcpServers !== 'object') {
+            claudeConfig.mcpServers = {};
+          }
+
+          claudeConfig.mcpServers.gitcontextgen = {
+            command: 'gitcontextgen',
+            args: ['mcp'],
+          };
+
+          const tmpPath = `${claudeConfigPath}.${process.pid}.tmp`;
+          fs.writeFileSync(tmpPath, JSON.stringify(claudeConfig, null, 2), 'utf-8');
+          fs.renameSync(tmpPath, claudeConfigPath);
+          console.log(`✅ Registered: GitContextGen MCP server registered in ${claudeConfigPath}`);
         }
-
-        claudeConfig.mcpServers.gitcontextgen = {
-          command: 'gitcontextgen',
-          args: ['mcp'],
-        };
-
-        fs.writeFileSync(claudeConfigPath, JSON.stringify(claudeConfig, null, 2), 'utf-8');
-        console.log(`✅ Registered: GitContextGen MCP server registered in ${claudeConfigPath}`);
       } catch (err: unknown) {
         console.warn(`⚠️  Could not write ~/.claude.json: ${(err as Error).message}`);
       }

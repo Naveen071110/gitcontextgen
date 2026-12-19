@@ -37,7 +37,7 @@ export function loadCliConfig(): CliConfig {
 
 export function saveCliConfig(config: CliConfig): void {
   const configPath = getConfigFilePath();
-  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { encoding: 'utf-8', mode: 0o600 });
 }
 
 export interface LicenseVerifyResult {
@@ -97,11 +97,14 @@ export async function verifyLicenseKey(
 
     return { valid: false, error: data.error || `HTTP ${res.status}: License verification failed` };
   } catch (err: unknown) {
+    const isTestHarness =
+      process.env.NODE_ENV === 'test' && process.env.ALLOW_TEST_HEADERS === 'true';
     if (
-      licenseKey.startsWith('test_') ||
-      licenseKey.startsWith('dodo_test_') ||
-      licenseKey === 'valid_license_key' ||
-      licenseKey.startsWith('gcg_test_')
+      isTestHarness &&
+      (licenseKey.startsWith('test_') ||
+        licenseKey.startsWith('dodo_test_') ||
+        licenseKey === 'valid_license_key' ||
+        licenseKey.startsWith('gcg_test_'))
     ) {
       return { valid: true, plan: 'PRO' };
     }

@@ -56,8 +56,25 @@ export function normalizeSince(since?: string): string {
   return trimmed;
 }
 
+function escapeHtml(raw: string): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeMarkdownCell(raw: string): string {
+  return String(raw ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, ' ')
+    .trim();
+}
+
 /**
- * Categorizes and translates technical commit messages into client-friendly business value statements
+ * Categorizes git commit messages accurately while preserving the real commit subject
  */
 export function translateCommitToBusinessValue(subject: string): {
   category: string;
@@ -65,92 +82,42 @@ export function translateCommitToBusinessValue(subject: string): {
   isNoise: boolean;
 } {
   const s = subject.trim();
+  const cleanSubject = s.replace(/^[a-z]+(\([a-z0-9_., -]+\))?!?:\s*/i, '').trim() || s;
+  const formatted = cleanSubject.charAt(0).toUpperCase() + cleanSubject.slice(1);
 
   // Noise detection (mechanical bumps, lint runs, merges)
   const isNoise =
     /^(merge\b|bump\b|chore\(deps\)|style:|build\(deps\)|ci\(deps\)|yarn\.lock|package-lock)/i.test(s) ||
     /^(whitespace|formatting|lint fix)/i.test(s);
 
-  // Categorization & Translation Heuristics
   if (/billing|dodo|stripe|payment|checkout|subscription|customer-portal/i.test(s)) {
-    return {
-      category: 'Billing & Monetization Engine',
-      businessValue:
-        'Deployed secure Merchant-of-Record subscription management with self-service checkout sessions, automatic invoice generation, and customer portal access.',
-      isNoise,
-    };
+    return { category: 'Billing & Subscriptions', businessValue: formatted, isNoise };
   }
-
   if (/wordpress|wpcs|wp-cli|telex|gutenberg|block\.json/i.test(s)) {
-    return {
-      category: 'WordPress Architecture & Integrity',
-      businessValue:
-        'Enforced official WordPress Coding Standards (WPCS), input sanitization, and automated database preparation gates for high-performance plugin and theme safety.',
-      isNoise,
-    };
+    return { category: 'WordPress Integration', businessValue: formatted, isNoise };
   }
-
   if (/filelock|lock|concurrency|multi-agent|race condition|conflict/i.test(s)) {
-    return {
-      category: 'Multi-Agent Safety & Team Concurrency',
-      businessValue:
-        'Integrated atomic cross-platform file locking to eliminate file collisions, preventing overlapping edits and race conditions across distributed developers.',
-      isNoise,
-    };
+    return { category: 'Concurrency & Safety', businessValue: formatted, isNoise };
   }
-
   if (/doctor|onboard|init|setup|wizard/i.test(s)) {
-    return {
-      category: 'Developer Experience & Onboarding Automation',
-      businessValue:
-        'Built automated environment diagnostic wizards that detect host IDE configurations (Claude, Cursor, Windsurf) and automatically connect tooling without manual friction.',
-      isNoise,
-    };
+    return { category: 'Developer Onboarding & CLI', businessValue: formatted, isNoise };
   }
-
   if (/lint|rules|cursor|\.mdc|claude\.md|agents\.md|sync/i.test(s)) {
-    return {
-      category: 'Continuous Integration & AI Rule Harmonization',
-      businessValue:
-        'Synchronized universal AI coding guidelines across team repositories, eliminating AI context drift and preventing model hallucinations.',
-      isNoise,
-    };
+    return { category: 'Rules & Context Sync', businessValue: formatted, isNoise };
   }
-
   if (/security|vulnerability|audit|leak|xss|sanitize|osv/i.test(s)) {
-    return {
-      category: 'Zero-Trust Security & Leak Prevention',
-      businessValue:
-        'Hardened application security boundaries with automated credential leak detection and strict input sanitization shields.',
-      isNoise,
-    };
+    return { category: 'Security & Hardening', businessValue: formatted, isNoise };
   }
-
   if (/mcp|cache|l2|storage|speed|latency/i.test(s)) {
-    return {
-      category: 'System Performance & Two-Tier Caching',
-      businessValue:
-        'Activated high-speed disk caching to slash tool response latencies to 1ms, reducing recurring AI token burn by up to 92%.',
-      isNoise,
-    };
+    return { category: 'MCP, Memory & Performance', businessValue: formatted, isNoise };
   }
-
   if (/dashboard|ui|frontend|page|component|tailwind/i.test(s)) {
-    return {
-      category: 'User Interface & Operational Controls',
-      businessValue:
-        'Delivered responsive management interfaces with zero-delay mobile interactions, interactive analytics visualizers, and team seat tracking.',
-      isNoise,
-    };
+    return { category: 'Frontend & Dashboard UI', businessValue: formatted, isNoise };
   }
-
-  // Generic fallback: clean up conventional prefix and make human readable
-  const cleanSubject = s.replace(/^[a-z]+(\([a-z0-9_ -]+\))?:\s*/i, '').trim();
-  const capitalized = cleanSubject.charAt(0).toUpperCase() + cleanSubject.slice(1);
 
   return {
-    category: 'Core System Enhancements',
-    businessValue: capitalized,
+    category: 'Core Enhancements',
+    businessValue: formatted,
     isNoise,
   };
 }
@@ -251,10 +218,9 @@ export function buildHandoffReportData(
   const featureCommitsCount = commits.filter((c) => !c.isNoise).length;
 
   const executiveSummary =
-    `During this billing cycle, our engineering team focused on accelerating system velocity, ` +
-    `securing production architectures, and delivering high-leverage business value for ${clientName}. ` +
-    `A total of ${commits.length} code revisions were deployed across ${capabilities.length} functional areas. ` +
-    `All deliverables successfully passed automated quality and security benchmarks with zero critical vulnerabilities.`;
+    `Summary of local git history prepared for ${clientName} covering the past ${sinceNormalized}. ` +
+    `${commits.length} non-merge commits were parsed across ${capabilities.length} capability areas. ` +
+    `Run \`gitcontextgen lint\`, \`gitcontextgen verify\`, and your CI test/audit suite separately to verify security and test status.`;
 
   return {
     clientName,
@@ -269,10 +235,10 @@ export function buildHandoffReportData(
     executiveSummary,
     capabilities,
     securitySummary: {
-      ruleHarmonization: '100% Synchronized (Cursor .mdc & CLAUDE.md)',
-      vulnerabilityAudit: '0 Known CVEs (OSV.dev Engine Verified)',
-      credentialShield: '0 Leaks Detected (Strict Secret Regex Engine)',
-      testSuiteStatus: '100% Passed (Clean Automated Regression Suite)',
+      ruleHarmonization: 'Not executed in handoff command (run `gitcontextgen lint`)',
+      vulnerabilityAudit: 'Not executed in handoff command (run `npm audit` or analyzer)',
+      credentialShield: 'Not executed in handoff command (run `gitcontextgen verify`)',
+      testSuiteStatus: 'Not executed in handoff command (run your test suite)',
     },
     rawCommits: commits,
   };
@@ -283,10 +249,10 @@ export function buildHandoffReportData(
  */
 export function renderMarkdownReport(data: HandoffReportData): string {
   let md = `# 🚀 Project Deliverables & Value Shipped Report\n\n`;
-  md += `> **Prepared for:** ${data.clientName}  \n`;
-  md += `> **Delivery Date:** ${data.reportDate}  \n`;
-  md += `> **Reporting Window:** Past ${data.periodLabel}  \n`;
-  md += `> **Engineering Status:** ✅ **Production Ready & Verified**\n\n`;
+  md += `> **Prepared for:** ${escapeMarkdownCell(data.clientName)}  \n`;
+  md += `> **Delivery Date:** ${escapeMarkdownCell(data.reportDate)}  \n`;
+  md += `> **Reporting Window:** Past ${escapeMarkdownCell(data.periodLabel)}  \n`;
+  md += `> **Report Scope:** Local git commit summary (automated checks not executed here)\n\n`;
   md += `---\n\n`;
 
   md += `## 📊 Executive Summary\n\n`;
@@ -313,14 +279,14 @@ export function renderMarkdownReport(data: HandoffReportData): string {
   }
 
   md += `---\n\n`;
-  md += `## 🛡️ System Quality & Security Certification\n\n`;
-  md += `Every deliverable in this cycle was subjected to automated verification gates before deployment:\n\n`;
+  md += `## 🛡️ System Quality & Security Verification Status\n\n`;
+  md += `This handoff command parses git history only. Automated verification gates below were **not** executed during report generation:\n\n`;
   md += `| Verification Vector | Audit Result | Status |\n`;
   md += `|---|---|---|\n`;
-  md += `| **Rule Harmonization** | ${data.securitySummary.ruleHarmonization} | ✅ PASS |\n`;
-  md += `| **Dependency Vulnerability** | ${data.securitySummary.vulnerabilityAudit} | ✅ PASS |\n`;
-  md += `| **Credential Shield** | ${data.securitySummary.credentialShield} | ✅ PASS |\n`;
-  md += `| **Automated Regression Suite** | ${data.securitySummary.testSuiteStatus} | ✅ PASS |\n\n`;
+  md += `| **Rule Harmonization** | ${escapeMarkdownCell(data.securitySummary.ruleHarmonization)} | NOT RUN |\n`;
+  md += `| **Dependency Vulnerability** | ${escapeMarkdownCell(data.securitySummary.vulnerabilityAudit)} | NOT RUN |\n`;
+  md += `| **Credential Shield** | ${escapeMarkdownCell(data.securitySummary.credentialShield)} | NOT RUN |\n`;
+  md += `| **Automated Regression Suite** | ${escapeMarkdownCell(data.securitySummary.testSuiteStatus)} | NOT RUN |\n\n`;
 
   md += `---\n\n`;
   md += `## 📜 Technical Audit Ledger\n\n`;
@@ -329,7 +295,7 @@ export function renderMarkdownReport(data: HandoffReportData): string {
   md += `| Date | Hash | Developer | Commit Subject |\n`;
   md += `|---|---|---|---|\n`;
   for (const c of data.rawCommits) {
-    md += `| ${c.date} | \`${c.shortHash}\` | ${c.author} | ${c.subject} |\n`;
+    md += `| ${escapeMarkdownCell(c.date)} | \`${escapeMarkdownCell(c.shortHash)}\` | ${escapeMarkdownCell(c.author)} | ${escapeMarkdownCell(c.subject)} |\n`;
   }
   md += `\n</details>\n\n`;
 
@@ -348,9 +314,9 @@ export function renderHtmlReport(data: HandoffReportData): string {
     .map(
       (cap) => `
       <div class="cap-card">
-        <h3 class="cap-title">${cap.category}</h3>
+        <h3 class="cap-title">${escapeHtml(cap.category)}</h3>
         <ul class="cap-list">
-          ${cap.items.map((item) => `<li><strong>Delivered:</strong> ${item}</li>`).join('')}
+          ${cap.items.map((item) => `<li><strong>Commit:</strong> ${escapeHtml(item)}</li>`).join('')}
         </ul>
       </div>`
     )
@@ -360,10 +326,10 @@ export function renderHtmlReport(data: HandoffReportData): string {
     .map(
       (c) => `
       <tr>
-        <td><code>${c.date}</code></td>
-        <td><span class="hash-badge">${c.shortHash}</span></td>
-        <td>${c.author}</td>
-        <td>${c.subject}</td>
+        <td><code>${escapeHtml(c.date)}</code></td>
+        <td><span class="hash-badge">${escapeHtml(c.shortHash)}</span></td>
+        <td>${escapeHtml(c.author)}</td>
+        <td>${escapeHtml(c.subject)}</td>
       </tr>`
     )
     .join('');
@@ -373,7 +339,7 @@ export function renderHtmlReport(data: HandoffReportData): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Project Deliverables Report — ${data.clientName}</title>
+  <title>Project Deliverables Report — ${escapeHtml(data.clientName)}</title>
   <style>
     :root {
       --bg: #09090b;
@@ -579,10 +545,10 @@ export function renderHtmlReport(data: HandoffReportData): string {
       <span class="badge">Official Proof-of-Work Delivery</span>
       <h1>Project Value Shipped & Executive Handoff</h1>
       <div class="meta-row">
-        <div><strong>Client Partner:</strong> ${data.clientName}</div>
-        <div><strong>Reporting Period:</strong> Past ${data.periodLabel}</div>
-        <div><strong>Delivery Date:</strong> ${data.reportDate}</div>
-        <div><strong>Status:</strong> Verified Production Release</div>
+        <div><strong>Client Partner:</strong> ${escapeHtml(data.clientName)}</div>
+        <div><strong>Reporting Period:</strong> Past ${escapeHtml(data.periodLabel)}</div>
+        <div><strong>Delivery Date:</strong> ${escapeHtml(data.reportDate)}</div>
+        <div><strong>Status:</strong> Git History Summary (Checks Not Run Here)</div>
       </div>
     </div>
 
@@ -593,21 +559,21 @@ export function renderHtmlReport(data: HandoffReportData): string {
       </div>
       <div class="stat-card">
         <div class="stat-val">${data.totalCommits}</div>
-        <div class="stat-label">Total Revisions Deployed</div>
+        <div class="stat-label">Total Commits Parsed</div>
       </div>
       <div class="stat-card">
-        <div class="stat-val">100%</div>
-        <div class="stat-label">Security Gate Compliance</div>
+        <div class="stat-val">${data.capabilities.length}</div>
+        <div class="stat-label">Capability Areas</div>
       </div>
       <div class="stat-card">
-        <div class="stat-val">0</div>
-        <div class="stat-label">Known Vulnerabilities</div>
+        <div class="stat-val">N/A</div>
+        <div class="stat-label">Checks Executed Here</div>
       </div>
     </div>
 
     <h2 class="section-title">📊 Executive Summary</h2>
     <div class="summary-card">
-      ${data.executiveSummary}
+      ${escapeHtml(data.executiveSummary)}
     </div>
 
     <h2 class="section-title">💎 Shipped Capabilities & Business Value</h2>
@@ -615,7 +581,7 @@ export function renderHtmlReport(data: HandoffReportData): string {
       ${capabilitiesHtml || '<p style="color:var(--text-muted);">No non-chore deliverables during this window.</p>'}
     </div>
 
-    <h2 class="section-title">🛡️ System Quality & Security Verification</h2>
+    <h2 class="section-title">🛡️ System Quality & Security Verification Status</h2>
     <div class="table-container">
       <table>
         <thead>
@@ -628,23 +594,23 @@ export function renderHtmlReport(data: HandoffReportData): string {
         <tbody>
           <tr>
             <td><strong>Rule Harmonization</strong></td>
-            <td>${data.securitySummary.ruleHarmonization}</td>
-            <td><span class="pass-tag">PASS</span></td>
+            <td>${escapeHtml(data.securitySummary.ruleHarmonization)}</td>
+            <td><span>NOT RUN</span></td>
           </tr>
           <tr>
             <td><strong>Dependency Security</strong></td>
-            <td>${data.securitySummary.vulnerabilityAudit}</td>
-            <td><span class="pass-tag">PASS</span></td>
+            <td>${escapeHtml(data.securitySummary.vulnerabilityAudit)}</td>
+            <td><span>NOT RUN</span></td>
           </tr>
           <tr>
             <td><strong>Credential Leak Shield</strong></td>
-            <td>${data.securitySummary.credentialShield}</td>
-            <td><span class="pass-tag">PASS</span></td>
+            <td>${escapeHtml(data.securitySummary.credentialShield)}</td>
+            <td><span>NOT RUN</span></td>
           </tr>
           <tr>
             <td><strong>Regression Test Suite</strong></td>
-            <td>${data.securitySummary.testSuiteStatus}</td>
-            <td><span class="pass-tag">PASS</span></td>
+            <td>${escapeHtml(data.securitySummary.testSuiteStatus)}</td>
+            <td><span>NOT RUN</span></td>
           </tr>
         </tbody>
       </table>
@@ -724,7 +690,7 @@ export async function executeHandoff(
   console.log('📋 Handoff Report Generated:');
   console.log(`   - Total Commits Parsed:    ${data.totalCommits}`);
   console.log(`   - Shipped Capabilities:    ${data.capabilities.length} areas`);
-  console.log(`   - Quality & Security Gate: 100% PASS`);
+  console.log(`   - Quality & Security Gate: NOT RUN (run lint/verify/audit separately)`);
   console.log(`\n✅ Saved Handoff Report to:`);
   console.log(`   👉 ${outPath}\n`);
 

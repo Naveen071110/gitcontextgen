@@ -61,7 +61,10 @@ interface DatabaseDriver {
     exec(sql: string): void;
     run(sql: string, params: any[]): void;
     query<T = any>(sql: string, params: any[]): T[];
+    close?(): void;
 }
+export declare function closeMemoryStore(dbPath?: string): void;
+export declare function closeAllMemoryStores(): void;
 /**
  * Initializes the SQLite agent_memories table and indexes
  */
@@ -70,6 +73,18 @@ export declare function initMemoryStore(repoPath?: string): Promise<DatabaseDriv
  * Explicit Memory Capture: Stores an architectural decision or convention into .gitcontextgen/memory.db
  */
 export declare function rememberMemory(input: RememberInput, repoPath?: string): Promise<AgentMemory>;
+/**
+ * Updates an existing memory record strictly scoped to repo_id
+ */
+export declare function updateMemory(id: string, updates: {
+    topic?: string;
+    content?: string;
+    category?: MemoryCategory | string;
+}, repoId?: string, repoPath?: string): Promise<boolean>;
+/**
+ * Deletes a memory record strictly scoped to repo_id
+ */
+export declare function deleteMemory(id: string, repoId?: string, repoPath?: string): Promise<boolean>;
 /**
  * Lists stored agent memories with optional category and limit filters
  */
@@ -85,11 +100,11 @@ export declare function recallMemories(input: RecallInput, repoPath?: string): P
 /**
  * Auto-Capture: Logs git commit message summaries automatically during tool executions
  */
-export declare function autoCaptureCommit(repoId: string, commitMsg: string, author?: string, repoPath?: string): Promise<void>;
+export declare function autoCaptureCommit(repoId: string, commitMsg: string, author?: string, repoPath?: string): Promise<boolean>;
 /**
- * Auto-Capture: Logs dependency modifications
+ * Auto-Capture: Logs dependency modifications (deduplicated by exact topic)
  */
-export declare function autoCaptureDependencyUpdate(repoId: string, depName: string, version: string, repoPath?: string): Promise<void>;
+export declare function autoCaptureDependencyUpdate(repoId: string, depName: string, version: string, repoPath?: string): Promise<boolean>;
 /**
  * Auto-Capture: Logs AST rule modifications
  */

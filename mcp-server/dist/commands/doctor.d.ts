@@ -41,7 +41,7 @@ export declare function registerClaudeDesktopMcp(): boolean;
  */
 export declare function safelyEstablishSymlink(sourcePath: string, linkPath: string): {
     success: boolean;
-    type: 'symlink' | 'hardlink' | 'copy';
+    type: 'symlink' | 'hardlink' | 'copy' | 'existing';
     error?: string;
 };
 /**

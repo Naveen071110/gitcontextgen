@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 export class GitStateConflictError extends Error {
     verification;
     constructor(message, verification) {
@@ -161,7 +161,7 @@ export function recordGitWorkingState(targetFilePath, cwd = process.cwd()) {
     let headCommit = 'unknown';
     let gitStatus = 'clean';
     try {
-        headCommit = execSync('git rev-parse HEAD', {
+        headCommit = execFileSync('git', ['rev-parse', 'HEAD'], {
             cwd,
             encoding: 'utf-8',
             stdio: ['ignore', 'pipe', 'ignore'],
@@ -172,7 +172,7 @@ export function recordGitWorkingState(targetFilePath, cwd = process.cwd()) {
     }
     try {
         const rel = path.relative(cwd, resolved).replace(/\\/g, '/');
-        gitStatus = execSync(`git status --porcelain -- "${rel}"`, {
+        gitStatus = execFileSync('git', ['status', '--porcelain', '--', rel], {
             cwd,
             encoding: 'utf-8',
             stdio: ['ignore', 'pipe', 'ignore'],
@@ -200,7 +200,7 @@ export function verifyGitStateIntent(initialSnapshot, targetFilePath, cwd = proc
         let diffSummary = 'External modification detected between initial snapshot and write execution.';
         try {
             const rel = path.relative(cwd, target).replace(/\\/g, '/');
-            const diffOutput = execSync(`git diff -- "${rel}"`, {
+            const diffOutput = execFileSync('git', ['diff', '--', rel], {
                 cwd,
                 encoding: 'utf-8',
                 stdio: ['ignore', 'pipe', 'ignore'],

@@ -16,7 +16,9 @@ export declare function parseMdcFrontmatter(content: string): {
 /**
  * Synchronizes rule specifications bidirectionally between CLAUDE.md and .cursor/rules/*.mdc
  */
-export declare function synchronizeRules(workspaceDir: string): SyncResult[];
+export declare function synchronizeRules(workspaceDir: string, options?: {
+    hydrateOnly?: boolean;
+}): SyncResult[];
 /**
  * Starts an active file watcher monitoring CLAUDE.md and Cursor rules
  */

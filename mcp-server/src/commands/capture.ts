@@ -1,5 +1,5 @@
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { autoCaptureCommit, normalizeRepoId } from '../memoryStore.js';
 import { sanitizeMcpText } from '../sanitizer.js';
 
@@ -25,7 +25,7 @@ export async function executeCapture(
 
   let rawLog = '';
   try {
-    rawLog = execSync(`git log -n ${limit} --pretty=format:"%H%x1f%an%x1f%s%x1f%b%x1e"`, {
+    rawLog = execFileSync('git', ['log', '-n', String(limit), '--pretty=format:%H%x1f%an%x1f%s%x1f%b%x1e'], {
       cwd: repoRoot,
       encoding: 'utf-8',
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -51,7 +51,7 @@ export async function executeCapture(
   for (const entry of entries) {
     const parts = entry.split('\x1f');
     const sha = (parts[0] || '').trim().slice(0, 12);
-    const author = (parts[1] || 'developer').trim();
+    const author = sanitizeMcpText((parts[1] || 'developer').trim()).slice(0, 80);
     const subject = sanitizeMcpText((parts[2] || '').trim());
     const body = sanitizeMcpText((parts[3] || '').trim());
 
@@ -61,8 +61,12 @@ export async function executeCapture(
     }
 
     const fullMsg = body ? `${subject}\n\n${body}\n(commit: ${sha})` : `${subject} (commit: ${sha})`;
-    await autoCaptureCommit(repoId, fullMsg, author, repoRoot);
-    capturedCount += 1;
+    const inserted = await autoCaptureCommit(repoId, fullMsg, author, repoRoot);
+    if (inserted) {
+      capturedCount += 1;
+    } else {
+      skippedCount += 1;
+    }
   }
 
   const report: CaptureReport = {

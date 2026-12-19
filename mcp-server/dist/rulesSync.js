@@ -6,11 +6,25 @@ const writeLocks = new Set();
 function getHash(content) {
     return crypto.createHash('sha256').update(content.trim()).digest('hex');
 }
+function stripSyncPreamble(text) {
+    return text
+        .replace(/^# .*\r?\n/, '')
+        .replace(/^<!-- Synchronized from .* -->\r?\n?/gm, '')
+        .replace(/^> \*\*Single Source of Truth\*\*:.*\r?\n?/gm, '')
+        .replace(/^> Cursor agent rules are enforced globally.*\r?\n?/gm, '')
+        .replace(/^> \*\*Cursor & Claude Interoperability\*\*:.*\r?\n?/gm, '')
+        .trim();
+}
+function atomicWrite(filePath, content) {
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+}
 /**
  * Extracts and preserves YAML frontmatter from a Cursor .mdc rule file
  */
 export function parseMdcFrontmatter(content) {
-    const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
+    const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
     if (!match) {
         return {
             frontmatter: '---\ndescription: Synchronized Project Rules & Architectural Guardrails\nglobs: *\nalwaysApply: true\n---',
@@ -20,11 +34,13 @@ export function parseMdcFrontmatter(content) {
     }
     const rawFrontmatter = match[1];
     const body = match[2].trim();
-    const hasAlwaysApply = /alwaysApply:\s*true/i.test(rawFrontmatter);
-    // Ensure alwaysApply: true is strictly preserved
+    // Replace any existing alwaysApply line cleanly instead of duplicating the YAML key
     let adjustedFrontmatter = rawFrontmatter;
-    if (!hasAlwaysApply) {
-        adjustedFrontmatter = rawFrontmatter + '\nalwaysApply: true';
+    if (/^\s*alwaysApply\s*:/im.test(rawFrontmatter)) {
+        adjustedFrontmatter = rawFrontmatter.replace(/^\s*alwaysApply\s*:.*$/im, 'alwaysApply: true');
+    }
+    else {
+        adjustedFrontmatter = `${rawFrontmatter.trim()}\nalwaysApply: true`;
     }
     return {
         frontmatter: `---\n${adjustedFrontmatter.trim()}\n---`,
@@ -35,16 +51,14 @@ export function parseMdcFrontmatter(content) {
 /**
  * Synchronizes rule specifications bidirectionally between CLAUDE.md and .cursor/rules/*.mdc
  */
-export function synchronizeRules(workspaceDir) {
+export function synchronizeRules(workspaceDir, options) {
     const results = [];
     const claudePath = path.join(workspaceDir, 'CLAUDE.md');
     const cursorRulesDir = path.join(workspaceDir, '.cursor', 'rules');
     const mdcPath = path.join(cursorRulesDir, 'project-rules.mdc');
-    const legacyCursorPath = path.join(workspaceDir, '.cursorrules');
     const claudeExists = fs.existsSync(claudePath);
     const mdcExists = fs.existsSync(mdcPath);
-    const legacyExists = fs.existsSync(legacyCursorPath);
-    if (!claudeExists && !mdcExists && !legacyExists) {
+    if (!claudeExists && !mdcExists) {
         return results;
     }
     const claudeContent = claudeExists ? fs.readFileSync(claudePath, 'utf-8') : '';
@@ -53,13 +67,21 @@ export function synchronizeRules(workspaceDir) {
     const mdcHash = mdcContent ? getHash(mdcContent) : '';
     const prevClaudeHash = fileHashes.get(claudePath);
     const prevMdcHash = fileHashes.get(mdcPath);
-    // 1. CLAUDE.md changed -> propagate to .cursor/rules/project-rules.mdc
-    if (claudeExists && claudeHash !== prevClaudeHash && !writeLocks.has(mdcPath)) {
+    // When watching starts, record current hashes without overwriting user files
+    if (options?.hydrateOnly) {
+        if (claudeExists)
+            fileHashes.set(claudePath, claudeHash);
+        if (mdcExists)
+            fileHashes.set(mdcPath, mdcHash);
+        return results;
+    }
+    const writeClaudeToCursor = () => {
         if (!fs.existsSync(cursorRulesDir)) {
             fs.mkdirSync(cursorRulesDir, { recursive: true });
         }
         const currentMdc = mdcExists ? fs.readFileSync(mdcPath, 'utf-8') : '';
         const { frontmatter } = parseMdcFrontmatter(currentMdc);
+        const cleanedBody = stripSyncPreamble(claudeContent);
         const updatedMdcContent = `${frontmatter}
 
 # .cursor/rules/project-rules.mdc — Synchronized AI Guidelines
@@ -67,11 +89,11 @@ export function synchronizeRules(workspaceDir) {
 > **Single Source of Truth**: Synchronized bidirectionally with [CLAUDE.md](../../CLAUDE.md).
 > Cursor agent rules are enforced globally via \`alwaysApply: true\`.
 
-${claudeContent.replace(/^# .*?\n/, '')}
+${cleanedBody}
 `.trim();
         try {
             writeLocks.add(mdcPath);
-            fs.writeFileSync(mdcPath, updatedMdcContent, 'utf-8');
+            atomicWrite(mdcPath, updatedMdcContent);
             fileHashes.set(mdcPath, getHash(updatedMdcContent));
             fileHashes.set(claudePath, claudeHash);
             results.push({
@@ -85,20 +107,20 @@ ${claudeContent.replace(/^# .*?\n/, '')}
         finally {
             setTimeout(() => writeLocks.delete(mdcPath), 250);
         }
-    }
-    // 2. .cursor/rules/project-rules.mdc changed -> propagate to CLAUDE.md
-    else if (mdcExists && mdcHash !== prevMdcHash && !writeLocks.has(claudePath)) {
+    };
+    const writeCursorToClaude = () => {
         const { body } = parseMdcFrontmatter(mdcContent);
+        const cleanedBody = stripSyncPreamble(body);
         const updatedClaudeContent = `# CLAUDE.md - Development Guide & Invariants
 <!-- Synchronized from .cursor/rules/project-rules.mdc with alwaysApply: true -->
 
 > **Cursor & Claude Interoperability**: Synchronized with .cursor/rules/project-rules.mdc.
 
-${body.replace(/^# .*?\n/, '')}
+${cleanedBody}
 `.trim();
         try {
             writeLocks.add(claudePath);
-            fs.writeFileSync(claudePath, updatedClaudeContent, 'utf-8');
+            atomicWrite(claudePath, updatedClaudeContent);
             fileHashes.set(claudePath, getHash(updatedClaudeContent));
             fileHashes.set(mdcPath, mdcHash);
             results.push({
@@ -112,6 +134,24 @@ ${body.replace(/^# .*?\n/, '')}
         finally {
             setTimeout(() => writeLocks.delete(claudePath), 250);
         }
+    };
+    // On first run with both files present, respect the newer file by mtime
+    if (prevClaudeHash === undefined && prevMdcHash === undefined && claudeExists && mdcExists) {
+        const claudeMtime = fs.statSync(claudePath).mtimeMs;
+        const mdcMtime = fs.statSync(mdcPath).mtimeMs;
+        if (mdcMtime > claudeMtime && !writeLocks.has(claudePath)) {
+            writeCursorToClaude();
+        }
+        else if (!writeLocks.has(mdcPath)) {
+            writeClaudeToCursor();
+        }
+        return results;
+    }
+    if (claudeExists && claudeHash !== prevClaudeHash && !writeLocks.has(mdcPath)) {
+        writeClaudeToCursor();
+    }
+    else if (mdcExists && mdcHash !== prevMdcHash && !writeLocks.has(claudePath)) {
+        writeCursorToClaude();
     }
     return results;
 }
@@ -119,8 +159,8 @@ ${body.replace(/^# .*?\n/, '')}
  * Starts an active file watcher monitoring CLAUDE.md and Cursor rules
  */
 export function watchRules(workspaceDir, onSync) {
-    // Initial sync hash hydration
-    synchronizeRules(workspaceDir);
+    // Record initial hashes without overwriting either file on startup
+    synchronizeRules(workspaceDir, { hydrateOnly: true });
     const interval = setInterval(() => {
         try {
             const results = synchronizeRules(workspaceDir);

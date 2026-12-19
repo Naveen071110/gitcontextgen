@@ -24,43 +24,93 @@ function encodeDiagram(source: string): string {
  * Generates Mermaid architecture diagram and Kroki export links from codebase structure
  */
 export function generateArchitecture(analysis: CodebaseAnalysis, style: string = 'layered'): ArchitectureResult {
-  const tree = analysis.fileTreeSummary;
+  const lines = (analysis.fileTreeSummary || '')
+    .split('\n')
+    .map((l) => l.trim().replace(/^[-*]\s+/, '').replace(/\\/g, '/').toLowerCase())
+    .filter(Boolean);
+  const dirs = (analysis.directories || []).map((d) => d.replace(/\\/g, '/').toLowerCase());
+  const allPaths = [...lines, ...dirs];
+  const hasDirSegment = (segment: string) =>
+    allPaths.some((p) => p === segment || p.startsWith(`${segment}/`) || p.includes(`/${segment}/`) || p.endsWith(`/${segment}`));
+
   const name = analysis.name;
+  const ecosystem = (analysis.manifest.ecosystem || '').toLowerCase();
+  const deps = (analysis.manifest.dependencies || []).map((d) => d.toLowerCase());
 
-  const hasApp = tree.includes('src/app') || tree.includes('app/');
-  const hasPages = tree.includes('pages/');
-  const hasComponents = tree.includes('components/');
-  const hasLib = tree.includes('lib/') || tree.includes('utils/');
-  const hasApi = tree.includes('api/') || tree.includes('routes/');
-  const hasSupabase = analysis.manifest.dependencies.some((d) => d.includes('supabase'));
-  const hasDatabase = hasSupabase || tree.includes('prisma') || tree.includes('drizzle') || tree.includes('db/');
+  const hasApp = hasDirSegment('app') || allPaths.some((p) => p.includes('src/app/'));
+  const hasPages = hasDirSegment('pages');
+  const hasComponents = hasDirSegment('components');
+  const hasLib = hasDirSegment('lib') || hasDirSegment('utils') || hasDirSegment('src');
+  const hasApi = hasDirSegment('api') || hasDirSegment('routes') || hasDirSegment('controllers');
+  const hasTests = hasDirSegment('tests') || hasDirSegment('test') || hasDirSegment('__tests__');
+  const hasSupabase = deps.some((d) => d.includes('supabase')) || hasDirSegment('supabase');
+  const hasDatabase =
+    hasSupabase ||
+    hasDirSegment('prisma') ||
+    hasDirSegment('drizzle') ||
+    hasDirSegment('db') ||
+    hasDirSegment('models') ||
+    allPaths.some((p) => p.endsWith('.sql'));
 
-  let diagram = `graph TD
-  subgraph Frontend ["Frontend UI Layer"]
-    ${hasComponents ? `Components["React Components (/components)"]` : `UI["UI View Layer"]`}
-    ${hasApp ? `AppRouter["Next.js App Router (/app)"]` : hasPages ? `Pages["Pages Router (/pages)"]` : `ClientEntry["Client Entrypoint"]`}
-  end
+  const isNext = deps.includes('next') || ecosystem.includes('next');
+  const isReact = deps.includes('react') || ecosystem.includes('react');
+  const isPython = ecosystem === 'pypi' || ecosystem.includes('python');
+  const isRust = ecosystem === 'crates.io' || ecosystem.includes('rust');
+  const isGo = ecosystem === 'go' || ecosystem.includes('golang');
+  const isPhp = ecosystem === 'php' || ecosystem === 'laravel' || ecosystem === 'wordpress';
 
-  subgraph Logic ["Business & API Layer"]
-    ${hasApi ? `ApiRoutes["API Route Handlers (/api)"]` : `CoreLogic["Core Business Logic"]`}
-    ${hasLib ? `LibUtils["Utilities & Data Services (/lib)"]` : `Helpers["Helper Functions"]`}
-  end
+  const dirHeader = style === 'flow' ? 'graph LR' : 'graph TD';
 
-  ${
-    hasDatabase
-      ? `
-  subgraph Persistence ["Data & Storage Layer"]
-    ${hasSupabase ? `DB[("Supabase PostgreSQL")]` : `DB[("Database & Storage")]`}
-  end`
-      : ''
+  const uiNodes: string[] = [];
+  if (hasComponents && isReact) uiNodes.push('Components["React Components (/components)"]');
+  else if (hasComponents) uiNodes.push('Components["UI Components (/components)"]');
+  if (hasApp && isNext) uiNodes.push('Entry["Next.js App Router (/app)"]');
+  else if (hasPages && isNext) uiNodes.push('Entry["Next.js Pages Router (/pages)"]');
+  else if (isPython) uiNodes.push('Entry["Python Application Entrypoints"]');
+  else if (isRust) uiNodes.push('Entry["Rust Crate Entrypoints"]');
+  else if (isGo) uiNodes.push('Entry["Go Package Entrypoints"]');
+  else if (isPhp) uiNodes.push('Entry["PHP / Web Entrypoints"]');
+  else uiNodes.push(`Entry["Application Entrypoints (${name.replace(/"/g, '')})"]`);
+
+  const logicNodes: string[] = [];
+  if (hasApi) logicNodes.push('Api["API / Route Handlers"]');
+  if (hasLib) logicNodes.push('Core["Core Modules & Libraries"]');
+  else logicNodes.push('Core["Application Modules"]');
+
+  const edges: string[] = [];
+  if (hasComponents) edges.push('Entry --> Components');
+  if (hasApi) edges.push('Entry --> Api');
+  if (hasApi) edges.push('Api --> Core');
+  else edges.push('Entry --> Core');
+  if (hasDatabase) edges.push('Core --> DB');
+  if (hasTests) edges.push('Tests -.-> Core');
+
+  const sections = [
+    dirHeader,
+    `  subgraph EntryLayer ["Entry & Interface Layer"]`,
+    ...uiNodes.map((n) => `    ${n}`),
+    `  end`,
+    ``,
+    `  subgraph LogicLayer ["Core & API Layer"]`,
+    ...logicNodes.map((n) => `    ${n}`),
+    `  end`,
+  ];
+
+  if (hasDatabase) {
+    sections.push(
+      ``,
+      `  subgraph DataLayer ["Data & Persistence Layer"]`,
+      `    ${hasSupabase ? 'DB[("Supabase PostgreSQL")]' : 'DB[("Database / Schema")]'}`,
+      `  end`
+    );
   }
 
-  ${hasComponents && hasApp ? `AppRouter --> Components` : ''}
-  ${hasApp && hasApi ? `AppRouter --> ApiRoutes` : ''}
-  ${hasApi && hasLib ? `ApiRoutes --> LibUtils` : ''}
-  ${hasLib && hasDatabase ? `LibUtils --> DB` : ''}`;
+  if (hasTests) {
+    sections.push(``, `  Tests["Automated Tests"]`);
+  }
 
-  diagram = diagram.trim();
+  sections.push(``, ...edges.map((e) => `  ${e}`));
+  const diagram = sections.join('\n').trim();
 
   const encoded = encodeDiagram(diagram);
   const svgUrl = `https://kroki.io/mermaid/svg/${encoded}`;

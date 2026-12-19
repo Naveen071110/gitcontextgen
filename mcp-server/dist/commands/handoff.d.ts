@@ -39,7 +39,7 @@ export interface HandoffReportData {
  */
 export declare function normalizeSince(since?: string): string;
 /**
- * Categorizes and translates technical commit messages into client-friendly business value statements
+ * Categorizes git commit messages accurately while preserving the real commit subject
  */
 export declare function translateCommitToBusinessValue(subject: string): {
     category: string;

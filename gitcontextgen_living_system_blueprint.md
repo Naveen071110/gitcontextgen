@@ -4,7 +4,7 @@
 **Target Audience**: Non-Technical Founders, Product Owners & Autonomous Coding Agents (Claude Code, Cursor, Windsurf, Manus)  
 **System Name**: GitContextGen (`repopulse-ai`)  
 **Core Purpose**: High-Fidelity Codebase Context Synthesizer & Zero-Drift Multi-Agent Memory Platform  
-**System Status**: 🟢 **Codebase Hardened & Second-Brain Enabled (Checklist-Gated Deploy Ready)** | **12/12 Test Suites Passing** | **Zero Static Type Errors** | **Zero ESLint Errors** | **36 App Router Routes (19 Static + 17 Dynamic)**  
+**System Status**: 🟢 **Codebase Hardened & Second-Brain Enabled (Controlled Beta Ready)** | **13/13 Test Suites Passing** | **Zero Static Type Errors** | **Zero ESLint Errors** | **36 App Router Routes (19 Static + 17 Dynamic)**  
 **Configured Deployment URL**: Controlled centrally via `NEXT_PUBLIC_APP_URL` in [src/lib/config.ts](src/lib/config.ts) (MVP target: [https://repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev))  
 **Current Release**: Pre-Launch Security, Billing-Gate & Domain Centralization Pass (`fix/prelaunch-security`, December 2026) — deployable once [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md) steps are completed
 
@@ -231,7 +231,7 @@ The following table details every file and asset GitContextGen produces, which A
 | **5-State Freshness & Drift Telemetry** | **All Developers & AI Agents** | Real-time status indicator signaling `HEAD Snapshot Verified`, `Zero Drift Detected`, `Context Drift Detected`, `Orphaned Ref Detected`, or `Freshness Unknown`. | **Replaces deceptive static badges.** Gives developers and non-technical founders truthful, mechanical proof of synchronization status without fake background monitoring. |
 | **Shareable Markdown Project Summary** | **Developers, Leads & Non-Technical Stakeholders** | Comprehensive plain-English repository summary formatted in Markdown, detailing repository identity, analyzed revision (`HEAD`), framework, commercial impact categorization, synthesized deliverables, and explicit verification limitations. | **Zero-friction team handoff.** Enables instantaneous sharing across Slack, email, PR descriptions, or documentation without external service uploads or private source leakage. |
 | **Export & Deliverables Discovery Hub** | **Stakeholders, Auditors, PMs & Toolchains** | Purpose-driven multi-format export center providing 1-click downloads for Excel (`.xlsx`), Codebase Inventory (`.csv`), Client Handoff (`.csv`), and full analysis JSON (`.json`) with clear descriptions of when and why to use each format. | **Eliminates format ambiguity.** Ensures teams and auditors download the exact data shape required for their workflows using verified generated payloads. |
-| **Local SQLite Memory (`memory.db`)** | **Model Context Protocol (MCP)** | Atomic database table (`agent_memories`) recording bug fixes, architectural choices, and dependency updates. | **Sub-millisecond recall.** Completely stops AI agents from repeating past mistakes by letting them query past resolutions in **0.32ms**. |
+| **Local SQLite Memory (`memory.db`)** | **Model Context Protocol (MCP)** | Local `agent_memories` table recording bug fixes, architectural choices, conventions, and env invariants (with atomic JSON fallback when `node:sqlite` is unavailable). | **Persistent project memory.** Stops AI agents from repeating past mistakes across sessions by recalling saved decisions scoped to `repo_id`. |
 
 ---
 
@@ -297,7 +297,7 @@ If an agent needs to add a feature (e.g. a new landing page section or a new das
 > > 
 > > | Snapshot & Drift Capability | Source & Implementation | Privacy & Limitation Disclosures |
 > > | :--- | :--- | :--- |
-> > | `previousResult` (Baseline Snapshot) | Retained in-memory via React state across re-analyses (`HeroSection`, `RepoViewClient`, `RepoDashboard`). | **Privacy Guardrail**: Never stored in insecure `localStorage` or `sessionStorage` to prevent unencrypted disk leakage of proprietary source code or private tokens. Discarded upon page refresh. |
+> > | `previousResult` (Baseline Snapshot) | Retained in-memory via React state across re-analyses (`HeroSection`, `RepoViewClient`). Public sandbox results may also be cached in browser `sessionStorage` for up to 1 hour (cleared on tab close or sign-out). | **Privacy Guardrail**: `previousResult` baseline diffs are memory-only; saved dashboard project caches strip `webhook_secret` and are purged on sign-out. |
 > > | First Analysis Baseline State | Client checks `!previousResult`. | Explicitly displays `"No comparison baseline in current session"`. Zero fabricated historical records or simulated commits. |
 > > | Inventory Addition & Removal Diffs | Path set diffing of parsed paths extracted from `result.fileTreeSummary`. | Captures all AST-indexed files up to the 300-node ceiling. For repos with >300 files, notes unindexed folder limitations. |
 > > | Rule Instruction Diffs | Line and character count deltas computed across `CLAUDE.md`, `AGENTS.md`, and `.cursor/rules/*.mdc`. | Accurately identifies when rules were modified, added, or unchanged between analysis runs. |
@@ -534,7 +534,7 @@ Before running `npm run deploy`, agents must complete the following sequential g
 1. **Gate 1: Static Typecheck & ESLint**  
    Run `npx tsc --noEmit` and `npm run lint` and confirm **zero static type errors and zero ESLint errors**.
 2. **Gate 2: Automated Test Suite**  
-   Run `npm test` and verify all **12/12 test phases pass** (Phases 1 through 12, including Phase 11 security regression and Phase 12 Second Brain & Trust tests).
+   Run `npm test` and verify all **13/13 test phases pass** (Phases 1 through 13, including security regression, Second Brain & Trust, and multi-ecosystem fixture suites).
 3. **Gate 3: Security & Credential Scan**  
    Confirm no uncommitted secrets or credentials exist (`npm run security:check-staged`) and verify `.next/static` / `.open-next/assets` contain zero private key/token patterns.
 4. **Gate 4: Next.js & OpenNext Production Compilation**  
@@ -542,7 +542,7 @@ Before running `npm run deploy`, agents must complete the following sequential g
 5. **Gate 5: Edge Asset Size Check**  
    Verify that single static media assets do not exceed Cloudflare's 25MB per-file upload limit (large binary assets like walkthrough videos must be served externally via GitHub raw storage or cloud buckets).
 6. **Gate 6: Live Ops Checklist ([docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md))**  
-   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase migrations (`202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
+   Ensure Cloudflare Worker secrets (`wrangler secret put`), Supabase migrations (`202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`, `202612190001_harden_mcp_tokens_and_grants.sql`), GitHub OAuth `read:user` callback URLs, and post-deploy `curl` checks are completed by the founder.
 
 ---
 

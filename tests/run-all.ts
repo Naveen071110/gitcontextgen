@@ -18,6 +18,7 @@ const suites = [
   { name: 'Phase 10: DeepSeek Cost-Guardrail & Anti-Abuse Engine', file: 'tests/deepseek-guardrail.test.ts' },
   { name: 'Phase 11: Pre-Launch Security Regression & Isolation', file: 'tests/security-regression.test.ts' },
   { name: 'Phase 12: Second Brain Memory, Remote MCP & Trust Verification', file: 'tests/second-brain-and-trust.test.ts' },
+  { name: 'Phase 13: Quality Programme Regression & Fixture Suite', file: 'tests/phase10-quality-regression.test.ts' },
 ];
 
 console.log('='.repeat(78));
@@ -39,7 +40,8 @@ for (const suite of suites) {
 }
 
 console.log('\n' + '='.repeat(78));
-console.log(`📊 FINAL QA SCORECARD: ${passed}/${suites.length} SUITES PASSED (100% SUCCESS)`);
+const pct = suites.length > 0 ? Math.round((passed / suites.length) * 100) : 0;
+console.log(`📊 FINAL QA SCORECARD: ${passed}/${suites.length} SUITES PASSED (${pct}% — ${failed === 0 ? 'SUCCESS' : `${failed} FAILED`})`);
 console.log('='.repeat(78));
 
 if (failed > 0) {

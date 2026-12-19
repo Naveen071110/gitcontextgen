@@ -7,6 +7,7 @@ import assert from 'assert';
 import { POST as analyzePost } from '../src/app/api/analyze/route';
 import { POST as checkoutPost } from '../src/app/api/checkout/route';
 import { getAppUrl, getCheckoutReturnUrl, getCheckoutCancelUrl } from '../src/lib/payments/dodo';
+import { DODO_PRODUCTS } from '../src/lib/products';
 import { APP_ORIGIN } from '../src/lib/config';
 
 async function runCheckoutAndTimeoutSuite() {
@@ -42,14 +43,37 @@ async function runCheckoutAndTimeoutSuite() {
     assert.strictEqual(gatedData.error, 'Billing is not available yet');
 
     process.env.PAYMENTS_ENABLED = 'true';
+
+    // Unauthenticated checkout must fail with 401
+    const unauthReq = new Request('http://localhost:3000/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: DODO_PRODUCTS.PRO.monthly }),
+    });
+    const unauthRes = await checkoutPost(unauthReq);
+    assert.strictEqual(unauthRes.status, 401, 'Unauthenticated checkout POST must return 401');
+
+    // Unknown product ID must fail with 400
+    const badProdReq = new Request('http://localhost:3000/api/checkout', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-test-user-id': 'usr_checkout_qa',
+      },
+      body: JSON.stringify({ productId: 'p_unlisted_evil' }),
+    });
+    const badProdRes = await checkoutPost(badProdReq);
+    assert.strictEqual(badProdRes.status, 400, 'Unlisted productId must return 400');
+
     const checkoutReq = new Request('http://localhost:3000/api/checkout', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Origin: 'https://evil-attacker.example',
+        'x-test-user-id': 'usr_checkout_qa',
       },
       body: JSON.stringify({
-        productId: 'p_monthly_pro',
+        productId: DODO_PRODUCTS.PRO.monthly,
         userEmail: 'qa-tester@example.com',
         requestOrigin: 'https://evil-attacker.example',
       }),

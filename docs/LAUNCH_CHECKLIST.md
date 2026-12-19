@@ -55,10 +55,11 @@ Also set in **GitHub Repository Settings -> Secrets and variables -> Actions** s
 
 ### 1. Execute RLS Lockdown & Second Brain Migrations
 Open the **Supabase Dashboard -> SQL Editor**, paste and run these migrations in order:
-1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) *(Locks `cache_store`, `subscribers`, and adds `public_projects`)*
+1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) *(Locks `cache_store`, `subscribers`, and adds `security_invoker` `public_projects`)*
 2. [`supabase/migrations/202612130001_project_memories.sql`](../supabase/migrations/202612130001_project_memories.sql) *(Creates `public.project_memories` with owner-only RLS)*
 3. [`supabase/migrations/202612130002_user_mcp_tokens.sql`](../supabase/migrations/202612130002_user_mcp_tokens.sql) *(Creates `public.user_mcp_tokens` with owner-only RLS for SHA-256 Bearer MCP tokens)*
 4. [`supabase/migrations/202612160001_secure_public_projects_view.sql`](../supabase/migrations/202612160001_secure_public_projects_view.sql) *(Rebuilds `public.public_projects` with `security_invoker = true` and revokes `anon` enumeration)*
+5. [`supabase/migrations/202612190001_harden_mcp_tokens_and_grants.sql`](../supabase/migrations/202612190001_harden_mcp_tokens_and_grants.sql) *(Revokes `anon`/`PUBLIC` grants across private tables, hides `token_hash` from client `SELECT`, removes unused `UPDATE` policy, adds DB-level 5-token cap trigger, and adds case-insensitive `subscribers` email index)*
 
 ### 2. Verify Row Level Security (RLS) & Policies
 Run this verification query in the Supabase SQL Editor immediately after applying the migration:
@@ -192,7 +193,7 @@ curl -I -s "$APP_URL/opengraph-image"
 
 ### Controlled Beta Deployment Steps (In Order)
 1. Merge `fix/prelaunch-security` into `main` only after confirming clean local tests and build (`git switch main && git merge --ff-only fix/prelaunch-security`).
-2. Execute the 4 Supabase SQL migrations in **Supabase SQL Editor** (Section b.1) and run the 4 verification queries (Section b.2).
+2. Execute the 5 Supabase SQL migrations in **Supabase SQL Editor** (Section b.1) and run the 4 verification queries (Section b.2).
 3. Bind all required secrets via `wrangler secret put <NAME>` (Section a.1) and confirm build/runtime vars in Cloudflare (`NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPPORT_EMAIL`, `PAYMENTS_ENABLED=false`, `CHANGELOG_ENABLED=false`).
 4. Build and deploy:
    ```bash

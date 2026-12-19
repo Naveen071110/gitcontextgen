@@ -8,7 +8,7 @@
 [![GitHub License](https://img.shields.io/github/license/Naveen071110/gitcontextgen?style=flat-square&color=blue)](LICENSE)
 [![npm version](https://img.shields.io/npm/v/@gitcontextgen/core?style=flat-square&color=emerald)](https://www.npmjs.com/package/@gitcontextgen/core)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Standard_Protocol_v1.6-06b6d4?style=flat-square)](https://modelcontextprotocol.io/)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16.2_Turbopack-black?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16.2_Webpack-black?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![Production Web](https://img.shields.io/badge/Production-gitcontextgen.com-f38020?style=flat-square&logo=cloudflare)](https://gitcontextgen.com)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/Naveen071110/gitcontextgen/ci-cd.yml?branch=main&style=flat-square&label=CI%2FCD)](https://github.com/Naveen071110/gitcontextgen/actions)
 
@@ -35,7 +35,7 @@ The demo shows GitContextGen analyzing a live repository in under 30 seconds:
 4. **Architecture Diagram** → Auto-generated Mermaid.js topology rendered via Kroki.io
 5. **AI Context Export** → One-click copy of `CLAUDE.md`, `.cursorrules`, or `AGENTS.md`
 
-👉 **Try it live**: [repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev)
+👉 **Try the beta live**: [repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev) *(custom domain cutover controlled via `NEXT_PUBLIC_APP_URL`)*
 
 </details>
 
@@ -49,7 +49,7 @@ AI coding models (Claude 3.7 Sonnet, Claude Code CLI, Cursor Composer, GitHub Co
 2. **Rule Fragmentation & Silent Hallucination**: You maintain a `CLAUDE.md` for CLI workflows and `.cursorrules` for editor prompts. They drift immediately. Worse, Cursor 0.40+ silently ignores flat `.cursorrules` in Composer mode unless migrated to `.cursor/rules/*.mdc` with explicit `alwaysApply: true` YAML frontmatter.
 3. **Sensitive Data Leaks**: Unbounded context scrapers routinely ingest `.env` files, SSH keys, certificates, and SQLite databases, leaking private secrets directly into third-party AI provider logs.
 
-**GitContextGen eliminates Context Debt permanently.** It parses your repository AST into a high-density, zero-hallucination architectural blueprint, synchronizes your agent rules automatically, and serves your codebase dynamically through an in-memory & disk-cached **Model Context Protocol (MCP)** server.
+**GitContextGen reduces Context Debt.** It parses repository structures into AST-grounded architectural blueprints, synchronizes agent rules across editors, and serves context and persistent project memory through a local-first **Model Context Protocol (MCP)** server (plus an optional web app with cloud workspaces and `/api/mcp`).
 
 ---
 
@@ -233,12 +233,12 @@ graph TD
 ### 1. Two-Tier Persistent Caching (L1 RAM + L2 Disk)
 Every codebase scan is fingerprinted via SHA-256 workspace signatures: `${resolvedPath}::${excludes.join(',')}`.
 * **L1 (Memory)**: Sub-millisecond instant recall in persistent sessions.
-* **L2 (Disk)**: Stored under `~/.gitcontextgen/cache/<hash>.json` with a 1-hour TTL. Survives host IDE restarts and terminal reloads, dropping repeat analysis latency from **3,500ms to 2ms**.
+* **L2 (Disk)**: Stored under `~/.gitcontextgen/cache/<hash>.json` with a 1-hour TTL so repeat local analyses skip full directory re-scans across IDE restarts.
 
 ### 2. Zero-Leak Credential & Secret Sanitization
 Local directory walkers actively evaluate every file against our strict security filter:
 ```javascript
-/\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|credentials|service-account|master\.key)$/i
+/\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|secrets\.json|credentials|credentials\.json|service-account|master\.key|\.npmrc|\.netrc)$/i
 ```
 Private keys, `.env*` files, local database files, and credentials are **strictly blocked from entering the context index or model prompts**.
 
@@ -259,10 +259,17 @@ The Universal AI Codebase Context Engine & Model Context Protocol (MCP) Server
 
 Commands:
   init [options]            Runs interactive onboarding wizard to configure project rules and register MCP
-  mcp                       Runs the stdio-based Model Context Protocol (MCP) server
-  analyze [options] [path]  Scans local directory or remote GitHub URL and prints codebase summary
-  rules [options] [path]    Outputs high-fidelity AI project rules to stdout or file
+  mcp                       Runs the stdio-based Model Context Protocol (MCP) server (free locally)
+  analyze [options] [path]  Scans local directory or public GitHub URL and prints codebase summary
+  rules [options] [path]    Outputs AI project rules to stdout or file
   map [options] [path]      Outputs codebase module dependencies as Mermaid.js architecture diagrams
+  lint [options] [path]     Checks Cursor .mdc frontmatter, rule sync links, and unignored secrets
+  doctor [options] [path]   Audits IDEs, optionally registers MCP, and links CLAUDE.md/AGENTS.md
+  handoff [options] [path]  Generates git-history summary report (markdown or print-ready html)
+  sync [options] [path]     Bidirectionally syncs CLAUDE.md and .cursor/rules/project-rules.mdc
+  prime [options] [path]    Outputs a compact Universal LLM Primer with recalled memories
+  capture [options] [path]  Captures recent git commits (secret-scrubbed) into .gitcontextgen/memory.db
+  verify [options] [path]   Audits diffs/workspace for secret leaks and orphaned doc path references
   help [command]            Display help for command
 
 Options:
@@ -331,4 +338,4 @@ npm run test:cli
 
 ## 📄 License
 
-Distributed under the [MIT License](LICENSE). Built with zero telemetry, local-first privacy, and stateless execution for autonomous builders everywhere.
+Distributed under the [MIT License](LICENSE). Local CLI/MCP mode stores data on disk in `.gitcontextgen/`; the optional web app uses Supabase (12-hour `cache_store` + saved workspaces/memories), DeepSeek (optional sanitized AST synthesis), Google OSV.dev, Kroki.io, and QuickChart.io. See [Privacy Policy](/privacy) for full details.

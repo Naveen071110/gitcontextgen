@@ -44,6 +44,16 @@ export default function Navbar() {
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
+      if (typeof window !== 'undefined') {
+        try {
+          Object.keys(window.localStorage)
+            .filter((k) => k.startsWith('gitcontextgen_') || k.startsWith('repopulse_'))
+            .forEach((k) => window.localStorage.removeItem(k));
+          Object.keys(window.sessionStorage)
+            .filter((k) => k.startsWith('gitcontextgen_') || k.startsWith('repopulse_'))
+            .forEach((k) => window.sessionStorage.removeItem(k));
+        } catch {}
+      }
       setUser(null);
       setMobileMenuOpen(false);
     } catch {}

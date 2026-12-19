@@ -1,11 +1,11 @@
 'use client';
 
 
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect, use, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import RepoWorkspaceView from '@/components/RepoWorkspaceView';
 import { Project, DocAsset, RepositoryAnalysisResult, ProjectMemory, MemoryCategory } from '@/lib/types';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -16,7 +16,11 @@ import {
   deleteProjectMemoryAction,
 } from '@/lib/actions';
 import { generateKrokiDiagramUrls } from '@/lib/integrations/kroki';
-import { Loader2, Lock, ChevronLeft } from 'lucide-react';
+import { Loader2, Lock, ChevronLeft, AlertCircle, RotateCcw } from 'lucide-react';
+
+const RepoWorkspaceView = dynamic(() => import('@/components/RepoWorkspaceView'), {
+  ssr: false,
+});
 
 export default function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
@@ -27,97 +31,138 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const [docAssets, setDocAssets] = useState<DocAsset[]>([]);
   const [memories, setMemories] = useState<ProjectMemory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const supabase = createClient();
-        const { data: { user } } = await supabase.auth.getUser();
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
 
-        if (!user) {
-          router.push('/auth/login?error=Please+sign+in+to+view+this+workspace');
+      if (!user) {
+        router.push('/auth/login?error=Please+sign+in+to+view+this+workspace');
+        return;
+      }
+
+      const projRes = await getProjectAction(projectId);
+      let currentProject: Project | null = null;
+
+      if (projRes.success && projRes.data) {
+        currentProject = projRes.data as Project;
+        setProject(currentProject);
+        setIsAuthorized(true);
+      } else {
+        // Only treat missing/forbidden project explicitly; allow offline cache fallback if non-auth error
+        if (user?.id && projRes.error && !projRes.error.toLowerCase().includes('access denied')) {
+          try {
+            const raw = localStorage.getItem(`gitcontextgen_projects_${user.id}`);
+            if (raw) {
+              const list: Project[] = JSON.parse(raw);
+              const found = list.find(p => p.id === projectId || p.slug === projectId);
+              if (found) {
+                currentProject = found;
+                setProject(found);
+                setIsAuthorized(true);
+              }
+            }
+          } catch (e) {
+            console.warn('LocalStorage fallback error:', e);
+          }
+        }
+
+        if (!currentProject) {
+          if (projRes.error && !projRes.error.toLowerCase().includes('not found') && !projRes.error.toLowerCase().includes('access denied')) {
+            setLoadError(projRes.error);
+          } else {
+            setIsAuthorized(false);
+          }
+          setIsLoading(false);
           return;
         }
-
-        const projRes = await getProjectAction(projectId);
-        let currentProject: Project | null = null;
-
-        if (projRes.success && projRes.data) {
-          currentProject = projRes.data as Project;
-          setProject(currentProject);
-          setIsAuthorized(true);
-        } else {
-          // Client-side resilient fallback to user-scoped localStorage
-          if (user?.id) {
-            try {
-              const raw = localStorage.getItem(`gitcontextgen_projects_${user.id}`);
-              if (raw) {
-                const list: Project[] = JSON.parse(raw);
-                const found = list.find(p => p.id === projectId || p.slug === projectId);
-                if (found) {
-                  currentProject = found;
-                  setProject(found);
-                  setIsAuthorized(true);
-                }
-              }
-            } catch (e) {
-              console.warn('LocalStorage fallback error:', e);
-            }
-          }
-
-          if (!currentProject) {
-            setIsAuthorized(false);
-            setIsLoading(false);
-            return;
-          }
-        }
-
-        const assetsRes = await getDocAssetsAction(projectId);
-        if (assetsRes.success && assetsRes.data && assetsRes.data.length > 0) {
-          setDocAssets(assetsRes.data as DocAsset[]);
-        } else if (currentProject?.analysis_results) {
-          const synthesized: DocAsset[] = [
-            {
-              id: `doc_ctx_${currentProject.id}`,
-              project_id: currentProject.id,
-              type: 'context',
-              content: currentProject.analysis_results.onboarding?.claudeMd || '',
-              updated_at: new Date().toISOString(),
-            },
-            {
-              id: `doc_arch_${currentProject.id}`,
-              project_id: currentProject.id,
-              type: 'architecture',
-              content: currentProject.analysis_results.architecture?.mermaidGraph || '',
-              updated_at: new Date().toISOString(),
-            },
-          ];
-          setDocAssets(synthesized);
-        }
-
-        if (currentProject) {
-          const rawRepoKey = (currentProject.repo_name || currentProject.repo_url.replace('https://github.com/', '').replace('.git', '')).toLowerCase();
-          const memRes = await getProjectMemoriesAction(rawRepoKey);
-          if (memRes.success && memRes.data) {
-            setMemories(memRes.data);
-          }
-        }
-      } catch (err) {
-        console.error('Load error:', err);
-        router.push('/auth/login');
-      } finally {
-        setIsLoading(false);
       }
-    };
-    load();
+
+      const assetsRes = await getDocAssetsAction(projectId);
+      if (assetsRes.success && assetsRes.data && assetsRes.data.length > 0) {
+        setDocAssets(assetsRes.data as DocAsset[]);
+      } else if (currentProject?.analysis_results) {
+        const snapshotDate = currentProject.created_at || '';
+        const synthesized: DocAsset[] = [
+          {
+            id: `doc_ctx_${currentProject.id}`,
+            project_id: currentProject.id,
+            type: 'context',
+            content: currentProject.analysis_results.onboarding?.claudeMd || '',
+            updated_at: snapshotDate,
+          },
+          {
+            id: `doc_arch_${currentProject.id}`,
+            project_id: currentProject.id,
+            type: 'architecture',
+            content: currentProject.analysis_results.architecture?.mermaidGraph || '',
+            updated_at: snapshotDate,
+          },
+        ];
+        setDocAssets(synthesized);
+      }
+
+      if (currentProject) {
+        const rawRepoKey = (currentProject.repo_name || currentProject.repo_url.replace(/^https?:\/\/(?:www\.)?github\.com\//i, '').replace(/\.git$/i, '')).toLowerCase();
+        const memRes = await getProjectMemoriesAction(rawRepoKey);
+        if (memRes.success && memRes.data) {
+          setMemories(memRes.data);
+        }
+      }
+    } catch (err) {
+      console.error('Load error:', err);
+      setLoadError('Could not load this workspace right now. Please check your connection and retry.');
+    } finally {
+      setIsLoading(false);
+    }
   }, [projectId, router]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] flex flex-col items-center justify-center font-sans">
-        <Loader2 className="w-8 h-8 animate-spin text-[#58a6ff] mb-4" />
-        <p className="text-sm text-[#8b949e]">Loading workspace...</p>
+      <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] flex flex-col font-sans">
+        <Navbar />
+        <div className="w-full h-20 sm:h-24 shrink-0" />
+        <div className="flex-1 flex flex-col items-center justify-center p-6">
+          <Loader2 className="w-8 h-8 animate-spin text-[#58a6ff] mb-4" />
+          <p className="text-sm text-[#8b949e]">Loading workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] flex flex-col font-sans">
+        <Navbar />
+        <div className="w-full h-20 sm:h-24 shrink-0" />
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="text-center space-y-4 max-w-md p-8 rounded-2xl bg-[#161b22] border border-[#30363d] shadow-2xl">
+            <AlertCircle className="w-10 h-10 text-[#d29922] mx-auto" />
+            <h2 className="text-lg font-semibold text-[#f0f6fc]">Unable to Load Workspace</h2>
+            <p className="text-xs text-[#8b949e]">{loadError}</p>
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={load}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#238636] hover:bg-[#2ea043] text-xs font-medium text-white transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Retry
+              </button>
+              <Link href="/dashboard" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs text-[#c9d1d9] transition">
+                <ChevronLeft className="w-4 h-4" /> Dashboard
+              </Link>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -143,13 +188,22 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
 
   const contextDoc = docAssets.find(a => a.type === 'context')?.content || '';
   const archDoc = docAssets.find(a => a.type === 'architecture')?.content || '';
-  const rawRepo = (project.repo_name || project.repo_url.replace('https://github.com/', '').replace('.git', ''));
-  const repoNameParts = rawRepo.split('/');
-  const owner = repoNameParts.length > 1 ? repoNameParts[0] : 'workspace';
-  const repo = repoNameParts.length > 1 ? repoNameParts[1] : repoNameParts[0];
+  let owner = 'workspace';
+  let repo = project.slug || 'repository';
+  const ghMatch = project.repo_url?.match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9._-]+)/i);
+  if (ghMatch) {
+    owner = ghMatch[1];
+    repo = ghMatch[2].replace(/\.git$/i, '');
+  } else if (project.repo_name?.includes('/')) {
+    const parts = project.repo_name.split('/');
+    owner = parts[0];
+    repo = parts[1];
+  } else if (project.repo_name) {
+    repo = project.repo_name;
+  }
 
-  const archChart = project.analysis_results?.architecture?.mermaidGraph || archDoc || 'graph TD\n  Client[Client Application] --> API[API Server]';
-  const krokiUrls = generateKrokiDiagramUrls(archChart, repo);
+  const archChart = project.analysis_results?.architecture?.mermaidGraph || archDoc || '';
+  const krokiUrls = archChart ? generateKrokiDiagramUrls(archChart, repo) : undefined;
 
   const analysisResult: RepositoryAnalysisResult = {
     repoUrl: project.repo_url,
@@ -157,9 +211,9 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     repo,
     defaultBranch: project.analysis_results?.defaultBranch || 'main',
     fileTreeSummary: project.analysis_results?.fileTreeSummary || '',
-    contextMarkdown: project.analysis_results?.onboarding?.claudeMd || contextDoc || `# ${repo}\n\nNo context generated yet.`,
+    contextMarkdown: project.analysis_results?.onboarding?.claudeMd || contextDoc || `# ${repo}\n\nNo context generated yet. Run a fresh analysis from the sandbox.`,
     mermaidArchitecture: archChart,
-    analyzedAt: project.created_at || new Date().toISOString(),
+    analyzedAt: project.created_at || '',
     commitSha: project.analysis_results?.commitSha,
     totalFiles: project.analysis_results?.totalFiles,
     skippedFilesCount: project.analysis_results?.skippedFilesCount,
@@ -170,37 +224,28 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     criticalVulnerabilityCount: project.analysis_results?.criticalVulnerabilityCount,
     krokiDiagramUrls: krokiUrls,
     monetizableOutputs: project.analysis_results || {
-      framework: 'Next.js',
+      framework: 'Generic',
       onboarding: {
-        claudeMd: contextDoc || `# ${repo}\n`,
-        agentsMd: `# Agent Guidelines — ${repo}\n`,
-        devCommands: ['npm run dev', 'npm run build', 'npm test'],
-        stylingStandards: 'Tailwind CSS utility-first guidelines',
-        componentRules: 'Strict React 19 functional components with TypeScript',
+        claudeMd: contextDoc || `# ${repo}\n\nNo saved analysis snapshot found yet.`,
+        agentsMd: `# AGENTS.md — ${repo}\n\nRun a fresh analysis to generate tailored agent guidelines.`,
+        devCommands: [],
+        stylingStandards: 'Not reported by this snapshot',
+        componentRules: 'Not reported by this snapshot',
       },
-      cursorRules: [
-        {
-          filename: '.cursor/rules/project-rules.mdc',
-          content: '---\nalwaysApply: true\n---\n# Project Rules\n',
-          framework: 'General',
-        },
-      ],
+      cursorRules: [],
       architecture: {
-        mermaidGraph: archDoc || 'graph TD\n  Client --> API',
-        flowchartNodes: [
-          { id: 'Client', label: 'Client Application', type: 'frontend' },
-          { id: 'API', label: 'API Server', type: 'backend' },
-        ],
+        mermaidGraph: archDoc || '',
+        flowchartNodes: [],
       },
       clientHandoffReport: {
-        title: `Client Progress Report — ${repo}`,
-        summary: 'Executive delivery update.',
+        title: `Project Summary — ${repo}`,
+        summary: 'No saved analysis snapshot is attached to this workspace yet.',
         categories: {
-          newFeatures: ['Production workspace initialization complete'],
-          securityMaintenance: ['Environment credentials shielded'],
-          userExperience: ['Unified responsive workspace dashboard configured'],
+          newFeatures: [],
+          securityMaintenance: [],
+          userExperience: [],
         },
-        markdown: `# Delivery Summary\n- Ready for production`,
+        markdown: `# Project Summary — ${repo}\n\nRun a fresh analysis to populate deliverables.`,
       },
     },
     analysisEngine: project.analysis_results?.analysisEngine || 'local',

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Copy, Check, FileText, Download } from 'lucide-react';
 
 interface CodeViewerProps {
@@ -26,11 +26,12 @@ export default function CodeViewer({
   const [isEditing, setIsEditing] = useState(false);
   const [editedContent, setEditedContent] = useState(content);
 
-  // Synchronize when outer content prop changes
-  const prevContentRef = useState(content);
-  if (prevContentRef[0] !== content && !isEditing) {
-    setEditedContent(content);
-  }
+  // Synchronize when outer content prop changes while not actively editing
+  useEffect(() => {
+    if (!isEditing) {
+      setEditedContent(content);
+    }
+  }, [content, isEditing]);
 
   const activeContent = editedContent ?? content ?? '';
   const isModified = activeContent !== content;

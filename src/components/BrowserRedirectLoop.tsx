@@ -30,7 +30,6 @@ export default function BrowserRedirectLoop() {
   // 3: Enter pressed (subtle pulse ring on address bar)
   // 4: Morphed into GitContextGen Dashboard (AST tree, 92% savings, rules synced)
   const [phase, setPhase] = useState<number>(0);
-  const [typedUrl, setTypedUrl] = useState('https://github.com/facebook/react');
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
@@ -42,20 +41,6 @@ export default function BrowserRedirectLoop() {
 
     return () => clearInterval(timer);
   }, [isInView, isPaused]);
-
-  useEffect(() => {
-    if (phase === 0) {
-      setTypedUrl('https://github.com/facebook/react');
-    } else if (phase === 1) {
-      setTypedUrl('https://github.com/facebook/react');
-    } else if (phase === 2) {
-      setTypedUrl('https://gitcontextgen.com/facebook/react');
-    } else if (phase === 3) {
-      setTypedUrl('https://gitcontextgen.com/facebook/react');
-    } else if (phase === 4) {
-      setTypedUrl('https://gitcontextgen.com/facebook/react');
-    }
-  }, [phase]);
 
   const isMorphed = phase >= 3;
 
@@ -70,9 +55,9 @@ export default function BrowserRedirectLoop() {
       <div className="absolute -inset-px rounded-2xl bg-gradient-to-b from-amber-500/10 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
 
       {/* Browser Chrome Bar */}
-      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-zinc-950/90 border-b border-zinc-850 flex items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
         {/* Window Controls */}
-        <div className="hidden xs:flex sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="hidden sm:flex items-center gap-1.5 sm:gap-2 shrink-0">
           <div className="w-3 h-3 rounded-full bg-zinc-800 border border-zinc-700/60" />
           <div className="w-3 h-3 rounded-full bg-zinc-800 border border-zinc-700/60" />
           <div className="w-3 h-3 rounded-full bg-zinc-800 border border-zinc-700/60" />
@@ -138,7 +123,8 @@ export default function BrowserRedirectLoop() {
           <button
             type="button"
             onClick={() => setIsPaused(!isPaused)}
-            className="p-1 rounded hover:bg-zinc-800/60 text-zinc-400 hover:text-white transition"
+            aria-label={isPaused ? 'Play animation preview' : 'Pause animation preview'}
+            className="p-1 rounded hover:bg-zinc-800/60 text-zinc-400 hover:text-white transition cursor-pointer"
           >
             {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
           </button>
@@ -182,7 +168,7 @@ export default function BrowserRedirectLoop() {
               </div>
 
               {/* GitHub Tabs Bar */}
-              <div className="flex items-center gap-4 text-xs font-mono text-zinc-500 border-b border-zinc-850 pb-2">
+              <div className="flex items-center gap-4 text-xs font-mono text-zinc-500 border-b border-zinc-800 pb-2">
                 <span className="text-zinc-200 border-b-2 border-amber-500 pb-2 -mb-2 font-medium">Code</span>
                 <span>Issues (981)</span>
                 <span>Pull requests (214)</span>
@@ -190,8 +176,8 @@ export default function BrowserRedirectLoop() {
               </div>
 
               {/* GitHub File List */}
-              <div className="rounded-xl border border-zinc-850 bg-zinc-950/60 overflow-hidden text-xs font-mono">
-                <div className="px-4 py-2.5 bg-zinc-900/60 border-b border-zinc-850 text-zinc-400 flex items-center justify-between">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 overflow-hidden text-xs font-mono">
+                <div className="px-4 py-2.5 bg-zinc-900/60 border-b border-zinc-800 text-zinc-400 flex items-center justify-between">
                   <span>commit f83c02d • 14 minutes ago</span>
                   <span className="text-zinc-500">1,489 commits</span>
                 </div>
@@ -267,7 +253,7 @@ export default function BrowserRedirectLoop() {
               {/* Grid: AST Topology + Rule Harmonization */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Card 1: AST Topology Decomposition */}
-                <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-850 space-y-3">
+                <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-zinc-400 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-cyan-400" /> AST Module Topology
@@ -292,7 +278,7 @@ export default function BrowserRedirectLoop() {
                 </div>
 
                 {/* Card 2: Synchronized Rules Output */}
-                <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-850 space-y-3">
+                <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-zinc-400 flex items-center gap-1.5">
                       <FileCode2 className="w-3.5 h-3.5 text-amber-400" /> Synced AI Rule Engine
@@ -323,7 +309,7 @@ export default function BrowserRedirectLoop() {
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>AI agents ready to code without burning tokens or hallucinations.</span>
                 </div>
-                <span className="text-amber-400 font-bold hidden sm:inline">Zero-Hallucination Verified</span>
+                <span className="text-amber-400 font-bold hidden sm:inline">AST-Grounded Output</span>
               </div>
             </motion.div>
           )}
@@ -331,7 +317,7 @@ export default function BrowserRedirectLoop() {
       </div>
 
       {/* Footer Step Tracker Indicator */}
-      <div className="px-3 sm:px-5 py-2.5 bg-zinc-950 border-t border-zinc-850 flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500 min-w-0">
+      <div className="px-3 sm:px-5 py-2.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500 min-w-0">
         <div className="flex items-center gap-2 min-w-0 truncate">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
           <span className="truncate">Interactive Preview<span className="hidden sm:inline"> • 12s Continuous Simulation Loop</span></span>

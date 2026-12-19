@@ -2,13 +2,17 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { analyzeRepositoryAction } from '@/lib/actions';
 import { RepositoryAnalysisResult } from '@/lib/types';
 import TerminalLoader from '@/components/TerminalLoader';
-import RepoWorkspaceView from '@/components/RepoWorkspaceView';
-import { GitHubBrandIcon } from '@/components/icons/Integrations';
 import { createClient } from '@/lib/supabase/client';
-import { ShieldAlert, Lock, ArrowRight, RotateCcw, Clock, AlertTriangle, Globe } from 'lucide-react';
+import { ShieldAlert, Lock, RotateCcw, Clock, AlertTriangle, Globe } from 'lucide-react';
+
+const RepoWorkspaceView = dynamic(() => import('@/components/RepoWorkspaceView'), {
+  ssr: false,
+});
 
 interface RepoViewClientProps {
   owner: string;
@@ -16,10 +20,12 @@ interface RepoViewClientProps {
 }
 
 export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [result, setResult] = useState<RepositoryAnalysisResult | null>(null);
   const [previousResult, setPreviousResult] = useState<RepositoryAnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [isSaved, setIsSaved] = useState<boolean>(false);
 
@@ -50,7 +56,7 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
 
     try {
       const repoUrl = `https://github.com/${owner}/${repo}`;
-      const res = await analyzeRepositoryAction(repoUrl);
+      const res = await analyzeRepositoryAction(repoUrl, undefined, { bypassCache });
 
       if (res.success && res.data) {
         const freshData: RepositoryAnalysisResult = res.data;
@@ -106,11 +112,15 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
             : undefined,
         }),
       });
+      setSaveError(null);
       if (res.ok) {
         setIsSaved(true);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setSaveError(errData.error || 'Could not save project to your workspace.');
       }
-    } catch (err) {
-      console.warn('Failed to save project:', err);
+    } catch {
+      setSaveError('Network error while saving project. Please try again.');
     }
   };
 
@@ -122,7 +132,7 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
           owner={owner}
           repo={repo}
           onCancel={() => {
-            window.location.href = '/';
+            router.push('/');
           }}
         />
       </div>
@@ -225,6 +235,12 @@ export default function RepoViewClient({ owner, repo }: RepoViewClientProps) {
   return (
     <div className="min-h-screen bg-[#0d1117] text-[#c9d1d9] font-sans flex flex-col">
       <div className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {saveError && (
+          <div role="alert" className="mb-4 px-4 py-3 rounded-lg bg-[#da36331a] border border-[#f8514940] text-xs text-[#f85149] flex items-center justify-between gap-2">
+            <span>{saveError}</span>
+            <button type="button" onClick={() => setSaveError(null)} className="underline cursor-pointer shrink-0">Dismiss</button>
+          </div>
+        )}
         <RepoWorkspaceView
           result={result}
           previousResult={previousResult}

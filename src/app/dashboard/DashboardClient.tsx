@@ -8,8 +8,6 @@ import Navbar from '@/components/Navbar';
 import { createClient } from '@/lib/supabase/client';
 import {
   createAndAnalyzeProjectAction,
-  analyzeRepositoryAction,
-  saveProjectAction,
   getUserProjectsAction,
   deleteProjectAction,
   listMcpTokensAction,
@@ -23,7 +21,6 @@ import {
   Plus,
   FolderGit2,
   ArrowRight,
-  ExternalLink,
   LogOut,
   Trash2,
   Loader2,
@@ -31,12 +28,10 @@ import {
   User as UserIcon,
   BookOpen,
   Unlock,
-  Lock,
   AlertCircle,
   CheckCircle2,
   Check,
   X,
-  Sparkles,
   KeyRound,
   Copy,
   ChevronDown,
@@ -89,6 +84,24 @@ export default function DashboardPage() {
   const [newlyCreatedRawToken, setNewlyCreatedRawToken] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [mcpError, setMcpError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+
+  const safeCopy = (text: string, key: string) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      setMcpError('Clipboard access is unavailable in this browser context. Please copy manually.');
+      return;
+    }
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey(null), 2000);
+      })
+      .catch(() => {
+        setMcpError('Could not write to clipboard. Please select and copy manually.');
+      });
+  };
 
   useEffect(() => {
     const init = async () => {
@@ -101,29 +114,26 @@ export default function DashboardPage() {
         }
         setUser(data.user);
 
-        // Instantly load user's cached projects so they never disappear
+        // Show cached list briefly while loading; server response is authoritative on success
         const localCached = getStoredProjects(data.user.id);
         if (localCached.length > 0) {
           setProjects(localCached);
         }
 
-        // Load projects from server and merge with local storage
         const res = await getUserProjectsAction();
-        const serverProjects = (res.success && res.data ? res.data : []) as Project[];
-
-        const map = new Map<string, Project>();
-        serverProjects.forEach(p => map.set(p.id, p));
-        localCached.forEach(p => {
-          if (!map.has(p.id)) map.set(p.id, p);
-        });
-
-        const merged = Array.from(map.values());
-        setProjects(merged);
-        saveStoredProjects(data.user.id, merged);
+        if (res.success && Array.isArray(res.data)) {
+          const serverProjects = res.data as Project[];
+          setProjects(serverProjects);
+          saveStoredProjects(data.user.id, serverProjects);
+        } else if (!res.success) {
+          setError(res.error || 'Could not load saved repositories from the server.');
+        }
 
         const tokenRes = await listMcpTokensAction();
         if (tokenRes.success && tokenRes.data) {
           setMcpTokens(tokenRes.data);
+        } else if (!tokenRes.success) {
+          setMcpError(tokenRes.error || 'Could not load MCP access tokens.');
         }
       } catch (e) {
         console.warn('Auth check error:', e);
@@ -139,6 +149,19 @@ export default function DashboardPage() {
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
+      if (typeof window !== 'undefined') {
+        try {
+          Object.keys(window.localStorage)
+            .filter((k) => k.startsWith('gitcontextgen_') || k.startsWith('repopulse_'))
+            .forEach((k) => window.localStorage.removeItem(k));
+          Object.keys(window.sessionStorage)
+            .filter((k) => k.startsWith('gitcontextgen_') || k.startsWith('repopulse_'))
+            .forEach((k) => window.sessionStorage.removeItem(k));
+        } catch {}
+      }
+      setProjects([]);
+      setMcpTokens([]);
+      setNewlyCreatedRawToken(null);
       setUser(null);
       router.push('/auth/login');
     } catch (e) {
@@ -197,7 +220,11 @@ export default function DashboardPage() {
   const handleDeleteProject = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!confirm('Remove this repository from your workspace?')) return;
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    setConfirmDeleteId(null);
     try {
       const res = await deleteProjectAction(id);
       if (res.success) {
@@ -211,15 +238,19 @@ export default function DashboardPage() {
       } else {
         setError(res.error || 'Failed to delete workspace.');
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setError('Failed to delete workspace. Please retry.');
     }
   };
 
-  const filteredProjects = projects.filter(p =>
-    p.slug.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    p.repo_url.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredProjects = projects.filter(p => {
+    const q = searchQuery.toLowerCase();
+    return (
+      p.slug.toLowerCase().includes(q) ||
+      p.repo_url.toLowerCase().includes(q) ||
+      (p.repo_name || '').toLowerCase().includes(q)
+    );
+  });
 
   const extractRepoName = (url: string) => {
     return url.replace('https://github.com/', '').replace('.git', '');
@@ -227,7 +258,9 @@ export default function DashboardPage() {
 
   const timeAgo = (dateStr?: string) => {
     if (!dateStr) return '';
-    const diff = Date.now() - new Date(dateStr).getTime();
+    const parsed = new Date(dateStr).getTime();
+    if (!Number.isFinite(parsed)) return '';
+    const diff = Math.max(0, Date.now() - parsed);
     const mins = Math.floor(diff / 60000);
     if (mins < 60) return `${mins}m ago`;
     const hrs = Math.floor(mins / 60);
@@ -243,8 +276,8 @@ export default function DashboardPage() {
 
       <main className="flex-1 max-w-5xl mx-auto px-4 sm:px-6 w-full pt-6 pb-16">
         {/* Header */}
-        <div className="flex items-center justify-between gap-4 pb-6 border-b border-[#30363d]">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-[#30363d]">
+          <div className="flex items-center gap-3 min-w-0">
             <BookOpen className="w-5 h-5 text-[#8b949e]" />
             <h1 className="text-xl font-semibold text-[#f0f6fc]">
               Your Repositories
@@ -435,11 +468,17 @@ export default function DashboardPage() {
                         {timeAgo(project.created_at)}
                       </span>
                       <button
+                        type="button"
                         onClick={(e) => handleDeleteProject(project.id, e)}
-                        title="Remove repository"
-                        className="p-1.5 rounded-md text-[#8b949e] hover:text-[#f85149] hover:bg-[#1c1214] transition cursor-pointer opacity-0 group-hover:opacity-100"
+                        title={confirmDeleteId === project.id ? 'Click again to confirm deletion' : 'Remove repository'}
+                        aria-label={confirmDeleteId === project.id ? `Confirm delete ${project.repo_name || project.slug}` : `Delete ${project.repo_name || project.slug}`}
+                        className={`p-1.5 rounded-md transition cursor-pointer ${
+                          confirmDeleteId === project.id
+                            ? 'bg-[#da3633] text-white opacity-100 px-2 text-[11px] font-medium'
+                            : 'text-[#8b949e] hover:text-[#f85149] hover:bg-[#1c1214] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'
+                        }`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {confirmDeleteId === project.id ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
                       </button>
                       <ArrowRight className="w-4 h-4 text-[#30363d] group-hover:text-[#8b949e] transition" />
                     </div>
@@ -487,11 +526,7 @@ export default function DashboardPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${APP_ORIGIN}/api/mcp`);
-                    setCopiedKey('endpoint');
-                    setTimeout(() => setCopiedKey(null), 2000);
-                  }}
+                  onClick={() => safeCopy(`${APP_ORIGIN}/api/mcp`, 'endpoint')}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[11px] text-[#c9d1d9] shrink-0 cursor-pointer transition"
                 >
                   {copiedKey === 'endpoint' ? <Check className="w-3 h-3 text-[#3fb950]" /> : <Copy className="w-3 h-3" />}
@@ -525,17 +560,16 @@ export default function DashboardPage() {
                     </code>
                     <button
                       type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(newlyCreatedRawToken);
-                        setCopiedKey('rawToken');
-                        setTimeout(() => setCopiedKey(null), 2000);
-                      }}
+                      onClick={() => safeCopy(newlyCreatedRawToken, 'rawToken')}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#238636] hover:bg-[#2ea043] text-xs text-white font-medium shrink-0 cursor-pointer transition"
                     >
                       {copiedKey === 'rawToken' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       {copiedKey === 'rawToken' ? 'Copied' : 'Copy'}
                     </button>
                   </div>
+                  <p className="text-[11px] text-[#8b949e]">
+                    Header: <code className="text-[#c9d1d9]">Authorization: Bearer {newlyCreatedRawToken.slice(0, 14)}...</code>
+                  </p>
                 </div>
               )}
 
@@ -553,6 +587,8 @@ export default function DashboardPage() {
                     } else {
                       setMcpError(res.error || 'Could not generate token.');
                     }
+                  } catch {
+                    setMcpError('Network error generating MCP token. Please retry.');
                   } finally {
                     setIsCreatingToken(false);
                   }
@@ -584,21 +620,39 @@ export default function DashboardPage() {
                       <div className="min-w-0">
                         <span className="font-medium text-[#f0f6fc] mr-2">{tok.label}</span>
                         <code className="text-[11px] font-mono text-[#8b949e]">{tok.token_prefix}</code>
+                        {tok.last_used_at && (
+                          <span className="ml-2 text-[10px] text-[#8b949e]">
+                            Used {timeAgo(tok.last_used_at)}
+                          </span>
+                        )}
                       </div>
                       <button
                         type="button"
                         onClick={async () => {
+                          if (confirmRevokeId !== tok.id) {
+                            setConfirmRevokeId(tok.id);
+                            return;
+                          }
+                          setConfirmRevokeId(null);
                           setMcpError(null);
-                          const res = await revokeMcpTokenAction(tok.id);
-                          if (res.success) {
-                            setMcpTokens((prev) => prev.filter((item) => item.id !== tok.id));
-                          } else {
-                            setMcpError(res.error || 'Failed to revoke token.');
+                          try {
+                            const res = await revokeMcpTokenAction(tok.id);
+                            if (res.success) {
+                              setMcpTokens((prev) => prev.filter((item) => item.id !== tok.id));
+                            } else {
+                              setMcpError(res.error || 'Failed to revoke token.');
+                            }
+                          } catch {
+                            setMcpError('Network error revoking MCP token.');
                           }
                         }}
-                        className="text-[#8b949e] hover:text-[#f85149] px-2 py-1 rounded hover:bg-[#1c1214] transition cursor-pointer shrink-0"
+                        className={`px-2 py-1 rounded transition cursor-pointer shrink-0 ${
+                          confirmRevokeId === tok.id
+                            ? 'bg-[#da3633] text-white font-medium'
+                            : 'text-[#8b949e] hover:text-[#f85149] hover:bg-[#1c1214]'
+                        }`}
                       >
-                        Revoke
+                        {confirmRevokeId === tok.id ? 'Confirm Revoke' : 'Revoke'}
                       </button>
                     </li>
                   ))}

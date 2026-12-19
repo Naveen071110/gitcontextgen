@@ -1,8 +1,12 @@
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { CheckCircle2, ArrowRight, Terminal, ShieldCheck, Zap, Sparkles } from 'lucide-react';
+import { paymentsEnabled } from '@/lib/env';
+import { CheckCircle2, ArrowRight, Terminal, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Payment Successful | GitContextGen',
@@ -14,6 +18,9 @@ export const metadata: Metadata = {
 };
 
 export default function SuccessPage() {
+  if (!paymentsEnabled()) {
+    notFound();
+  }
   return (
     <div className="min-h-screen bg-black text-white selection:bg-cyan-500 selection:text-black flex flex-col font-sans">
       <Navbar />

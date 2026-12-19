@@ -34,7 +34,7 @@ export default function TermsPage() {
                 Terms of Service
               </h1>
               <p className="text-xs text-zinc-400 font-mono mt-1">
-                Last updated: October 27, 2026 • Effective immediately
+                Last updated: December 19, 2026 • Effective immediately
               </p>
             </div>
           </div>
@@ -56,7 +56,7 @@ export default function TermsPage() {
               GitContextGen grants you a revocable, non-exclusive, non-transferable license to access our platform, MCP servers, and CLI tools in accordance with your active tier (<code className="text-zinc-200 font-mono">FREE</code>, or paid tiers once available).
             </p>
             <p>
-              All AI-synthesized rule artifacts, architecture maps, and documentation dossiers generated from your repositories (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>, executive <code className="text-emerald-300">.xlsx</code> workbooks) are your <strong>100% exclusive intellectual property</strong> with unrestricted commercial usage rights.
+              Generated rule artifacts, architecture maps, and documentation dossiers (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>, executive <code className="text-emerald-300">.xlsx</code> workbooks) may be used freely by you, subject to any copyright or open-source license terms governing the underlying repository you analyzed.
             </p>
           </section>
 
@@ -65,7 +65,7 @@ export default function TermsPage() {
               <AlertCircle className="w-4 h-4 text-amber-400" /> 3. Subscriptions &amp; Billing Terms
             </h2>
             <p>
-              Payments, recurring subscriptions, and invoicing are fulfilled securely by <strong>Dodo Payments</strong>.
+              <strong>Beta Status:</strong> Paid subscriptions and checkout are currently disabled during the public beta. When billing launches, payments, recurring subscriptions, and invoicing will be fulfilled by <strong>Dodo Payments</strong> under the following terms:
             </p>
             <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
               <li><strong>Billing Cycles:</strong> Monthly subscriptions renew automatically every 30 days; annual subscriptions renew every 365 days until cancelled.</li>

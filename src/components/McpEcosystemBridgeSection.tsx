@@ -23,12 +23,15 @@ export default function McpEcosystemBridgeSection() {
     },
     cursor: {
       title: 'Cursor IDE',
-      file: 'Cursor Settings > Features > MCP',
-      desc: 'Add as a Command MCP server in Cursor settings. Cursor will automatically pull CLAUDE.md & .cursorrules specifications.',
+      file: '~/.cursor/mcp.json (or Settings > MCP)',
+      desc: 'Add to your Cursor mcp.json configuration so Cursor can call GitContextGen tools and read .cursor/rules/*.mdc specifications.',
       snippet: `{
-  "name": "GitContextGen",
-  "type": "command",
-  "command": "npx -y @gitcontextgen/core mcp"
+  "mcpServers": {
+    "gitcontextgen": {
+      "command": "npx",
+      "args": ["-y", "@gitcontextgen/core", "mcp"]
+    }
+  }
 }`,
     },
     antigravity: {
@@ -60,9 +63,14 @@ export default function McpEcosystemBridgeSection() {
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(configs[activeTab].snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    navigator.clipboard
+      .writeText(configs[activeTab].snippet)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {});
   };
 
   const mcpTools = [
@@ -76,7 +84,7 @@ export default function McpEcosystemBridgeSection() {
       name: 'gitcontextgen_get_rules',
       icon: <FileCode2 className="w-4 h-4 text-purple-400" />,
       tag: 'UNIVERSAL AGENTS.MD',
-      desc: 'Generates zero-hallucination rules for Claude, Cursor, Copilot, or Universal standard.',
+      desc: 'Generates AST-grounded rules for Claude, Cursor, Copilot, or Universal standard.',
     },
     {
       name: 'gitcontextgen_get_architecture',
@@ -114,7 +122,10 @@ export default function McpEcosystemBridgeSection() {
           </p>
         </div>
 
-        {/* 4 Registered MCP Tools Bar */}
+        {/* 4 Core Registered MCP Tools (of 11 total in stdio server) */}
+        <p className="text-[11px] font-mono text-white/40 uppercase tracking-widest mb-4">
+          4 Core Tools (11 Total Registered in Stdio Server)
+        </p>
         <div className="w-full max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-14 text-left">
           {mcpTools.map((t) => (
             <div
@@ -137,12 +148,15 @@ export default function McpEcosystemBridgeSection() {
         <div className="w-full max-w-3xl mx-auto rounded-3xl bg-neutral-950 border border-white/15 overflow-hidden shadow-2xl text-left">
           {/* Tabs */}
           <div className="flex items-center justify-between px-4 sm:px-6 py-4 bg-black border-b border-white/10 overflow-x-auto no-scrollbar gap-2">
-            <div className="flex items-center gap-2 shrink-0">
+            <div role="tablist" aria-label="MCP client configuration" className="flex items-center gap-2 shrink-0">
               {(['claude', 'cursor', 'antigravity', 'windsurf'] as const).map((tab) => (
                 <button
                   key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab}
                   onClick={() => setActiveTab(tab)}
-                  className={`px-3.5 py-1.5 rounded-xl font-mono text-xs font-bold transition whitespace-nowrap ${
+                  className={`px-3.5 py-1.5 rounded-xl font-mono text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                     activeTab === tab
                       ? 'bg-white text-black shadow-sm'
                       : 'bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
@@ -154,6 +168,7 @@ export default function McpEcosystemBridgeSection() {
             </div>
 
             <button
+              type="button"
               onClick={handleCopy}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-xs font-mono font-bold hover:bg-cyan-900/60 transition shrink-0"
             >

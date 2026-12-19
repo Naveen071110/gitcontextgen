@@ -71,13 +71,13 @@ export default function AgencyDashboardPage() {
   const repos: LicensedRepo[] = [];
   const mcpKeys: McpKey[] = [];
 
-  // L2 Cache Metrics
-  const totalRequests = 48290;
-  const warmRequests = 45489;
-  const coldRequests = 2801;
-  const hitRate = ((warmRequests / totalRequests) * 100).toFixed(1);
-  const tokensSavedMillions = 48.7;
-  const dollarsSaved = 974.0;
+  // Real runtime metrics are populated when billing/telemetry launches
+  const totalRequests = 0;
+  const warmRequests = 0;
+  const coldRequests = 0;
+  const hitRate = '0.0';
+  const tokensSavedMillions = 0;
+  const dollarsSaved = 0;
 
   const handleOpenCustomerPortal = async () => {
     try {
@@ -103,9 +103,14 @@ export default function AgencyDashboardPage() {
   };
 
   const handleCopyKey = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKeyId(id);
-    setTimeout(() => setCopiedKeyId(null), 2000);
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedKeyId(id);
+        setTimeout(() => setCopiedKeyId(null), 2000);
+      })
+      .catch(() => {});
   };
 
   return (

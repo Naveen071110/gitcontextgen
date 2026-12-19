@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: "GitContextGen | High-Fidelity AI Context Engine for Cursor, Claude & Replit",
   description:
-    "Stop fighting your AI co-pilot. Automatically audit any public GitHub repository, detect CVE vulnerabilities via OSV.dev, export Kroki architecture diagrams, and generate zero-hallucination context files for Claude Code, Cursor, Copilot, and Replit.",
+    "Stop fighting your AI co-pilot. Automatically audit any public GitHub repository, detect CVE vulnerabilities via OSV.dev, export Kroki architecture diagrams, and generate AST-grounded context files for Claude Code, Cursor, Copilot, and Replit.",
   keywords: [
     "GitContextGen",
     "GitContextGen MCP Server",
@@ -47,13 +47,13 @@ export const metadata: Metadata = {
     "no-code developer AI tools",
     "solopreneur AI workflow",
     "agency multi-repo audit",
-    "zero-hallucination AI context",
+    "AST-grounded AI context",
   ],
   authors: [{ name: "GitContextGen Team" }],
   openGraph: {
     title: "GitContextGen | High-Fidelity AI Context Engine for Everyone Who Builds",
     description:
-      "Automatically audit any repository, resolve complex logic, and deliver a zero-hallucination 'Floor Plan' directly to Cursor, Claude, or Replit. Built for Agencies, Solopreneurs, and No-Code Builders.",
+      "Automatically audit any public GitHub repository and deliver an AST-grounded 'Floor Plan' directly to Cursor, Claude, or Replit.",
     url: siteUrl,
     siteName: "GitContextGen",
     locale: "en_US",
@@ -71,7 +71,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "GitContextGen | High-Fidelity AI Context Engine for Everyone Who Builds",
     description:
-      "Automatically audit any repository, resolve complex logic, and deliver a zero-hallucination 'Floor Plan' directly to Cursor, Claude, or Replit. Built for Agencies, Solopreneurs, and No-Code Builders.",
+      "Automatically audit any public GitHub repository and deliver an AST-grounded 'Floor Plan' directly to Cursor, Claude, or Replit.",
     images: ["/opengraph-image"],
   },
   alternates: {
@@ -93,61 +93,31 @@ const jsonLd = {
   offers: [
     {
       "@type": "Offer",
-      name: "Starter Solo Plan (Monthly)",
-      price: "9",
+      name: "Free Sandbox",
+      price: "0",
       priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
       availability: "https://schema.org/InStock",
-      description: "For solo developers and no-code builders shipping products with Cursor, Claude, or Replit."
+      description: "Public GitHub repository analysis, generated context files, local stdio MCP server, and 1 saved workspace."
     },
     {
       "@type": "Offer",
-      name: "Starter Solo Plan (Yearly)",
-      price: "6",
-      priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "Billed annually at $72/year."
-    },
-    {
-      "@type": "Offer",
-      name: "Pro Builder Plan (Monthly)",
+      name: "Pro Builder Plan (Coming Soon)",
       price: "24",
       priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "For professional developers managing multi-repository contexts."
+      availability: "https://schema.org/PreOrder",
+      description: "Planned paid tier for managing multi-repository contexts (billing currently disabled during beta)."
     },
     {
       "@type": "Offer",
-      name: "Pro Builder Plan (Yearly)",
-      price: "19",
-      priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "Billed annually at $228/year."
-    },
-    {
-      "@type": "Offer",
-      name: "Agency Pro Plan (Monthly)",
+      name: "Agency Team Plan (Coming Soon)",
       price: "79",
       priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "For development agencies managing client projects and multi-repo architectures."
-    },
-    {
-      "@type": "Offer",
-      name: "Agency Pro Plan (Yearly)",
-      price: "59",
-      priceCurrency: "USD",
-      priceValidUntil: "2027-12-31",
-      availability: "https://schema.org/InStock",
-      description: "Billed annually at $708/year."
+      availability: "https://schema.org/PreOrder",
+      description: "Planned paid tier for teams managing multiple repositories (billing currently disabled during beta)."
     }
   ],
   description:
-    "Automatically audit any repository, resolve complex logic, and deliver a zero-hallucination 'Floor Plan' directly to Cursor, Claude, or Replit. Built for Agencies, Solopreneurs, and No-Code Builders.",
+    "Automatically audit any public GitHub repository and deliver an AST-grounded 'Floor Plan' directly to Cursor, Claude, or Replit.",
   featureList: [
     "High-Fidelity AI Context Engine for Cursor, Claude & Replit",
     "Automated AGENTS.md, CLAUDE.md, .cursorrules & replit.md Exporters",

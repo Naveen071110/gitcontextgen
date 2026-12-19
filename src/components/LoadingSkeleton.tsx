@@ -9,7 +9,7 @@ export default function LoadingSkeleton() {
       <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent animate-pulse"></div>
 
       {/* Vertical Scanning Shimmer */}
-      <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-white/5 via-white/5 to-transparent animate-laser-scan opacity-60"></div>
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-white/5 via-white/5 to-transparent animate-pulse opacity-60"></div>
 
       <div className="flex flex-col items-center justify-center text-center space-y-4 py-8 relative z-10">
         <div className="relative">

@@ -736,9 +736,12 @@ export default function HeroSection() {
                 });
                 if (res.ok) {
                   setIsSaved(true);
+                } else {
+                  const errData = await res.json().catch(() => ({}));
+                  setError(errData.error || 'Could not save this project to your workspace.');
                 }
-              } catch (e) {
-                console.warn('Save failed:', e);
+              } catch {
+                setError('Network error while saving project. Please try again.');
               }
             }}
             onReSync={() => {

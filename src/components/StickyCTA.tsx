@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Sparkles, CheckCircle2, BookmarkPlus } from 'lucide-react';
+import { ArrowRight, Sparkles, CheckCircle2, BookmarkPlus, X } from 'lucide-react';
 import { saveProjectAction } from '@/lib/actions';
 
 interface StickyCTAProps {
@@ -16,6 +16,7 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -48,13 +49,6 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
 
     setIsSaving(true);
     try {
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem(
-          'pending_repopulse_project',
-          JSON.stringify({ repoUrl, contextMarkdown: contextMarkdown || '', mermaidArchitecture: mermaidArchitecture || '' })
-        );
-      }
-
       const res = await saveProjectAction({
         repoUrl,
         contextMarkdown: contextMarkdown || '',
@@ -67,7 +61,7 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
           router.push(`/dashboard/${res.projectId}`);
         }, 800);
       } else {
-        router.push('/dashboard');
+        router.push('/auth/login');
       }
     } catch (e) {
       console.error('Error saving project:', e);
@@ -77,32 +71,44 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
     }
   };
 
-  if (!isVisible) return null;
+  if (!isVisible || dismissed) return null;
 
   return (
-    <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-3xl px-4 animate-fade-in-up">
-      <div className="bg-black/95 border border-white/20 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+    <div
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl px-2 transition-all duration-300"
+    >
+      <div className="relative bg-black/95 border border-white/20 rounded-2xl p-4 sm:p-5 pr-10 sm:pr-12 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          aria-label="Dismiss banner"
+          className="absolute top-2.5 right-2.5 p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
         <div className="flex items-center gap-3.5 text-left min-w-0">
           <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5 text-cyan-400 shrink-0" />
           </div>
           <div className="min-w-0">
             <h4 className="text-sm font-bold text-white flex items-center gap-2">
-              {repoUrl ? 'Automate release notes & keep docs updated' : 'Instant Codebase Context for AI Agents'}
+              {repoUrl ? 'Save this analysis to your workspace' : 'Instant Codebase Context for AI Agents'}
             </h4>
             <p className="text-xs text-white/50 font-mono truncate">
               {repoUrl
-                ? 'Save generated CLAUDE.md & Mermaid map to your workspace.'
-                : 'Analyze any GitHub Repository — Full architecture maps & agent prompts.'}
+                ? 'Store generated CLAUDE.md, Mermaid map & project memories.'
+                : 'Analyze any public GitHub repository — architecture maps & agent rules.'}
             </p>
           </div>
         </div>
 
         {repoUrl ? (
           <button
+            type="button"
             onClick={handleSaveAndRedirect}
             disabled={isSaving}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 shrink-0 px-6 py-3 rounded-xl bg-white text-black font-bold text-xs shadow-lg hover:opacity-90 transition-all whitespace-nowrap disabled:opacity-50"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 shrink-0 px-6 py-3 rounded-xl bg-white text-black font-bold text-xs shadow-lg hover:opacity-90 transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
           >
             {savedSuccess ? (
               <>
@@ -112,15 +118,16 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
               <>Saving Project...</>
             ) : (
               <>
-                <BookmarkPlus className="w-4 h-4 shrink-0" /> Save Project & Sign In
+                <BookmarkPlus className="w-4 h-4 shrink-0" /> Save to Workspace
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </>
             )}
           </button>
         ) : (
           <button
+            type="button"
             onClick={handleScrollToHero}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 shrink-0 px-6 py-3 rounded-xl bg-white text-black font-bold text-xs shadow-lg hover:opacity-90 transition-all whitespace-nowrap"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 shrink-0 px-6 py-3 rounded-xl bg-white text-black font-bold text-xs shadow-lg hover:opacity-90 transition-all whitespace-nowrap cursor-pointer"
           >
             Analyze Repository
             <ArrowRight className="w-4 h-4 shrink-0" />

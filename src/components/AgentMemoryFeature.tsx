@@ -127,7 +127,7 @@ export default function AgentMemoryFeature() {
               </li>
               <li className="flex items-start gap-2.5 text-cyan-200/90">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>92% Token Reduction:</strong> Sub-agents query pre-indexed AST entries via <code className="text-cyan-300">gitcontextgen_recall</code> (&lt; 1ms).</span>
+                <span><strong>Compact Indexed Recall:</strong> Sub-agents query saved decisions via <code className="text-cyan-300">gitcontextgen_recall</code> instead of resending full docs.</span>
               </li>
               <li className="flex items-start gap-2.5 text-cyan-200/90">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -147,8 +147,8 @@ export default function AgentMemoryFeature() {
             <div className="p-4 rounded-xl bg-black/80 border border-cyan-900/50 font-mono text-[11px] space-y-1">
               <p className="text-zinc-500">{'// Terminal Session: Connected to GitContextGen MCP'}</p>
               <p className="text-cyan-300">&gt; gitcontextgen_recall(&quot;auth_middleware&quot;)</p>
-              <p className="text-emerald-400 font-bold">&gt; [✓ 0.8ms] 2 memories loaded. Mutex lock acquired (PID: 4912).</p>
-              <p className="text-zinc-400">&gt; Tokens burned: 0. Context window preserved: 99.4%.</p>
+              <p className="text-emerald-400 font-bold">&gt; [SQLite] Matching memories loaded. Mutex lock acquired.</p>
+              <p className="text-zinc-400">&gt; Example output — local stdio transport, zero cloud database egress.</p>
             </div>
           </div>
 
@@ -239,7 +239,7 @@ export default function AgentMemoryFeature() {
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-cyan-900/40 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
                         <span>{'// SUB-MILLISECOND SQLITE RETURN'}</span>
-                        <span className="text-emerald-400 font-bold">&lt; 0.9ms Latency</span>
+                        <span className="text-emerald-400 font-bold">Indexed Local SQLite</span>
                       </div>
                       <pre className="text-emerald-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
 {`{
@@ -292,7 +292,7 @@ export default function AgentMemoryFeature() {
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-zinc-900 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
                         <span>{'// AUTOMATIC SQLITE COMMIT'}</span>
-                        <span className="text-emerald-400 font-bold">WAL Mode Enabled</span>
+                        <span className="text-emerald-400 font-bold">SQLite Persistence</span>
                       </div>
                       <pre className="text-emerald-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
 {`{
@@ -333,16 +333,20 @@ export default function AgentMemoryFeature() {
 {`CREATE TABLE IF NOT EXISTS agent_memories (
   id TEXT PRIMARY KEY,
   repo_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  memory_type TEXT CHECK(memory_type IN ('decision', 'rule', 'pattern', 'fix', 'note')),
+  session_id TEXT,
+  category TEXT NOT NULL,
+  memory_type TEXT,
+  topic TEXT NOT NULL,
   content TEXT NOT NULL,
-  tags TEXT, -- JSON array of tags
+  tags TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  commit_sha TEXT
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  commit_sha TEXT,
+  source_agent TEXT DEFAULT 'mcp_client'
 );
 
-CREATE INDEX IF NOT EXISTS idx_memories_repo ON agent_memories(repo_id);
-CREATE INDEX IF NOT EXISTS idx_memories_type ON agent_memories(memory_type);`}
+CREATE INDEX IF NOT EXISTS idx_repo_category ON agent_memories(repo_id, category);
+CREATE INDEX IF NOT EXISTS idx_repo_topic ON agent_memories(repo_id, topic);`}
                     </pre>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono text-zinc-400">

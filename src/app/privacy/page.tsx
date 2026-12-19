@@ -34,7 +34,7 @@ export default function PrivacyPage() {
                 Privacy Policy
               </h1>
               <p className="text-xs text-zinc-400 font-mono mt-1">
-                Last updated: December 12, 2026 • Effective immediately
+                Last updated: December 19, 2026 • Effective immediately
               </p>
             </div>
           </div>
@@ -47,8 +47,9 @@ export default function PrivacyPage() {
               GitContextGen processes public GitHub repositories by fetching repository manifests, file tree topology, README files, and recent commit metadata to synthesize structured context rules (<code className="text-cyan-300">CLAUDE.md</code>, <code className="text-cyan-300">.cursorrules</code>, <code className="text-cyan-300">AGENTS.md</code>).
             </p>
             <ul className="list-disc pl-6 space-y-1.5 text-xs text-zinc-400 font-mono">
-              <li><strong>12-Hour Analysis Cache:</strong> Computed repository analysis results are cached for 12 hours in our database (<code className="text-zinc-300">cache_store</code>) to avoid redundant upstream API requests.</li>
-              <li><strong>Saved Workspaces:</strong> When signed in, workspaces you explicitly save (<code className="text-zinc-300">projects</code> and <code className="text-zinc-300">doc_assets</code>) persist in your account database until you delete them from your dashboard.</li>
+              <li><strong>12-Hour Analysis Cache:</strong> Computed repository analysis results are cached for 12 hours in our database (<code className="text-zinc-300">cache_store</code>) to avoid redundant upstream API requests. Browser <code className="text-zinc-300">sessionStorage</code> may also hold public analysis results for up to 1 hour (cleared on tab close or sign-out).</li>
+              <li><strong>Saved Workspaces &amp; Cloud Memory:</strong> When signed in, workspaces you save (<code className="text-zinc-300">projects</code>, <code className="text-zinc-300">doc_assets</code>), Second Brain memories (<code className="text-zinc-300">project_memories</code>), and SHA-256 hashed MCP bearer tokens (<code className="text-zinc-300">user_mcp_tokens</code>) persist in your account database until you delete or revoke them.</li>
+              <li><strong>Remote MCP Endpoint:</strong> Requests to <code className="text-cyan-300">/api/mcp</code> authenticate using your revocable Bearer token (only its SHA-256 hash is stored server-side) or same-origin signed-in session.</li>
               <li><strong>GitHub OAuth Scope:</strong> Authentication requests only <code className="text-cyan-300">read:user</code> (profile identity). We do not request private repository access or repository write permissions during sign-in.</li>
               <li><strong>No Model Training:</strong> We do not clone full repositories to persistent disk archives, nor do we use your data to train ML models.</li>
             </ul>
@@ -70,7 +71,7 @@ export default function PrivacyPage() {
               <li>Database Connection Strings (<code className="text-zinc-300">postgres://</code>, <code className="text-zinc-300">mongodb://</code>)</li>
             </ul>
             <p>
-              Any identified secret is immediately replaced with <code className="text-rose-400 font-mono">[REDACTED_SECRET]</code> before downstream processing occurs.
+              Any identified secret is replaced with a class-specific placeholder (such as <code className="text-rose-400 font-mono">[REDACTED_AWS_KEY]</code>, <code className="text-rose-400 font-mono">[REDACTED_GITHUB_TOKEN]</code>, <code className="text-rose-400 font-mono">[REDACTED_DB_URI]</code>, or <code className="text-rose-400 font-mono">[REDACTED_ENV_SECRET]</code>) before downstream processing occurs.
             </p>
           </section>
 
@@ -79,7 +80,7 @@ export default function PrivacyPage() {
               <Server className="w-4 h-4 text-indigo-400" /> 3. Local-First SQLite MCP Memory
             </h2>
             <p>
-              Our Model Context Protocol (MCP) server stores memory locally on your machine at <code className="text-indigo-300 font-mono">.gitcontextgen/memory.db</code> using a local SQLite driver. Your local persistent agent memories and conventions remain in your local development environment.
+              Our local Model Context Protocol (MCP) server stores memory on your machine at <code className="text-indigo-300 font-mono">.gitcontextgen/memory.db</code> using Node&apos;s SQLite driver (with atomic JSON fallback if unavailable). Optional cloud project memories saved through the web dashboard or <code className="text-indigo-300 font-mono">/api/mcp</code> are stored in your Supabase account scoped to your user ID and repository key.
             </p>
           </section>
 
@@ -93,8 +94,11 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
               <li><strong>GitHub:</strong> OAuth user authentication (<code className="text-zinc-300">read:user</code>) and public repository metadata retrieval.</li>
               <li><strong>DeepSeek:</strong> Optional AI architectural synthesis using sanitized, token-capped AST summaries.</li>
-              <li><strong>Supabase:</strong> Authentication sessions, saved workspaces, and 12-hour analysis cache storage.</li>
+              <li><strong>Supabase:</strong> Authentication sessions, saved workspaces, cloud project memories, hashed MCP tokens, and 12-hour analysis cache storage.</li>
               <li><strong>Cloudflare:</strong> Edge hosting, request routing, and Turnstile bot verification.</li>
+              <li><strong>Upstash Redis (when configured):</strong> Distributed rate limiting, budget counters, and LLM output caching.</li>
+              <li><strong>Google OSV.dev:</strong> Public dependency package names and versions for CVE vulnerability lookups.</li>
+              <li><strong>Kroki.io &amp; QuickChart.io:</strong> Deflated Mermaid architecture diagrams and readiness scorecard metrics when diagram/chart URLs are loaded.</li>
               <li><strong>Resend (when enabled):</strong> Transactional release notification email delivery if changelog subscriptions are active.</li>
               <li><strong>Dodo Payments (post-MVP when enabled):</strong> Payment checkout and subscription billing; GitContextGen never stores card numbers or bank details.</li>
             </ul>

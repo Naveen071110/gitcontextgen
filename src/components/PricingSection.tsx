@@ -80,7 +80,7 @@ export default function PricingSection() {
               <span className={`relative z-10 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase transition-colors ${
                 isAnnual ? 'bg-amber-400 text-zinc-950' : 'bg-amber-400/20 text-amber-300'
               }`}>
-                -33%
+                -25%
               </span>
             </button>
           </div>
@@ -174,7 +174,7 @@ export default function PricingSection() {
                 
                 <ul className="space-y-2.5 sm:space-y-3.5 text-xs sm:text-sm text-zinc-200 font-mono leading-relaxed">
                   <li className="flex items-center gap-3">
-                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Everything in Starter Pass
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Everything in Free Sandbox
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
                     <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Persistent Local MCP Memory (.gitcontextgen/memory.db)
@@ -192,7 +192,7 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Bidirectional CLAUDE.md &amp; .mdc Sync
                   </li>
                   <li className="flex items-center gap-3">
-                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> L2 Persistent Disk Cache (Saves 92% Tokens)
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> 12-Hour Analysis Cache (Lower API Churn)
                   </li>
                   <li className="flex items-center gap-3">
                     <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Automated OSV.dev Vulnerability Audits &amp; SPDX
@@ -250,13 +250,13 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Unlimited Public Repositories (Private Repos Coming Soon)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Unlimited AI-Enhanced Analyses
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Higher AI-Enhanced Analysis Quotas (Planned)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Branded Executive Client Handover (.xlsx &amp; Web)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Team SQLite Memory Sync &amp; Shared Locks
+                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Shared Team Memory Sync (Roadmap)
                   </li>
                   <li className="flex items-center gap-3">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Pre-Configured WordPress AI Presets (WPCS &amp; DB)
@@ -268,7 +268,7 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Context Drift &amp; Orphaned Ref Audits
                   </li>
                   <li className="flex items-center gap-3">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Priority High-Throughput L2 Cache Node
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Dedicated Cache &amp; Priority Support (Planned)
                   </li>
                 </ul>
 

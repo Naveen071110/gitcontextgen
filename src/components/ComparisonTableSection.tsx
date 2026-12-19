@@ -66,7 +66,7 @@ const rows: ComparisonRow[] = [
     generic: 'none',
   },
   {
-    feature: 'Stays up-to-date when code changes',
+    feature: 'On-demand re-sync & drift diffing',
     gitcontextgen: 'full',
     manual: 'none',
     chatgpt: 'none',

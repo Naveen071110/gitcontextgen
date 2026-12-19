@@ -19,8 +19,8 @@ export default function InteractiveCliTerminal() {
   const [step, setStep] = useState(0);
 
   const checklist: ChecklistItem[] = [
-    { id: '1', label: 'Local Codebase Detected', detail: 'Next.js + Tailwind React' },
-    { id: '2', label: 'WordPress Environment Found', detail: 'Loading Secure WPCS Presets...' },
+    { id: '1', label: 'Local Codebase Detected', detail: 'Next.js + Tailwind React (or WordPress WPCS)' },
+    { id: '2', label: 'Secret Pattern Guard', detail: 'Sensitive .env & credential files excluded' },
     { id: '3', label: 'Target IDE Configured', detail: 'Bootstrapping .cursor/rules/ (alwaysApply: true)' },
     { id: '4', label: 'Concurrency Protection', detail: 'Multi-Agent file locks enabled' },
     { id: '5', label: 'Local MCP Server', detail: 'Registered successfully in ~/.claude.json' },
@@ -68,7 +68,7 @@ export default function InteractiveCliTerminal() {
         className="w-full max-w-4xl mx-auto rounded-2xl border border-zinc-800 bg-[#070707] shadow-2xl overflow-hidden text-left"
       >
         {/* Chrome Title Bar */}
-        <div className="px-4 py-3 bg-zinc-950/90 border-b border-zinc-850 flex items-center justify-between">
+        <div className="px-4 py-3 bg-zinc-950/90 border-b border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 rounded-full bg-red-500/80" />
             <div className="w-3 h-3 rounded-full bg-amber-500/80" />
@@ -83,7 +83,8 @@ export default function InteractiveCliTerminal() {
             <button
               type="button"
               onClick={() => setIsPlaying(!isPlaying)}
-              className="px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 flex items-center gap-1 transition"
+              aria-label={isPlaying ? 'Pause terminal animation' : 'Play terminal animation'}
+              className="px-2.5 py-1.5 min-h-[32px] rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 flex items-center gap-1 transition cursor-pointer"
             >
               {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
               <span className="text-[11px]">{isPlaying ? 'Pause' : 'Play'}</span>
@@ -91,7 +92,8 @@ export default function InteractiveCliTerminal() {
             <button
               type="button"
               onClick={handleReplay}
-              className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-200 transition"
+              aria-label="Replay terminal animation"
+              className="p-1.5 min-h-[32px] min-w-[32px] flex items-center justify-center rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-zinc-200 transition cursor-pointer"
               title="Replay sequence"
             >
               <RotateCcw className="w-3 h-3" />
@@ -133,7 +135,7 @@ export default function InteractiveCliTerminal() {
                   return (
                     <div
                       key={item.id}
-                      className="flex items-start gap-2.5 text-zinc-300 animate-fadeIn"
+                      className="flex items-start gap-2.5 text-zinc-300 transition-opacity duration-300"
                     >
                       <span className="text-emerald-400 font-bold shrink-0">[✔]</span>
                       <div>
@@ -160,9 +162,9 @@ export default function InteractiveCliTerminal() {
         </div>
 
         {/* Terminal Footer */}
-        <div className="px-5 py-2.5 bg-zinc-950 border-t border-zinc-850 flex items-center justify-between text-[11px] text-zinc-500">
+        <div className="px-5 py-2.5 bg-zinc-950 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500">
           <span>Compatible with Claude Code, Cursor, Windsurf, Replit</span>
-          <span className="text-emerald-400">● CLI Gateway Online</span>
+          <span className="text-emerald-400">● Interactive Preview</span>
         </div>
       </div>
     </section>

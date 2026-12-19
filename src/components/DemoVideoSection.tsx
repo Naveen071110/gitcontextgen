@@ -1,8 +1,9 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { motion, useInView } from 'framer-motion';
-import { Play, Maximize2, Sparkles, ShieldCheck, Zap, Pause, RotateCcw } from 'lucide-react';
+import { Play, Sparkles, ShieldCheck, Zap } from 'lucide-react';
+import { APP_HOST } from '@/lib/config';
 
 const VIDEO_URL =
   'https://raw.githubusercontent.com/Naveen071110/gitcontextgen/main/docs/videos/gitcontextgen-demo.mp4';
@@ -12,111 +13,21 @@ export default function DemoVideoSection() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const isInView = useInView(sectionRef, { once: true, margin: '-100px' });
 
-  // Playback & load states
   const [hasRequestedPlay, setHasRequestedPlay] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [loadProgress, setLoadProgress] = useState(0);
-
-  // Lazy Fetch Function: ONLY triggered when user clicks Play (or hovers deliberately)
-  const startLoadingVideo = useCallback(() => {
-    if (blobUrl || isLoading) return;
-
-    setIsLoading(true);
-    setLoadError(false);
-    setLoadProgress(0);
-
-    const controller = new AbortController();
-
-    fetch(VIDEO_URL, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const contentLength = Number(res.headers.get('content-length') || 0);
-        const reader = res.body?.getReader();
-        if (!reader) throw new Error('No readable stream available');
-
-        const chunks: Uint8Array[] = [];
-        let received = 0;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          received += value.length;
-          if (contentLength > 0) {
-            setLoadProgress(Math.round((received / contentLength) * 100));
-          }
-        }
-
-        const blob = new Blob(chunks as BlobPart[], { type: 'video/mp4' });
-        const url = URL.createObjectURL(blob);
-        setBlobUrl(url);
-        setIsLoading(false);
-      })
-      .catch((err) => {
-        if (err.name !== 'AbortError') {
-          console.error('[DemoVideo] Stream fetch failed:', err);
-          setLoadError(true);
-          setIsLoading(false);
-        }
-      });
-  }, [blobUrl, isLoading]);
-
-  // Once blob is ready after user clicked play, auto-trigger play
-  useEffect(() => {
-    if (hasRequestedPlay && blobUrl && videoRef.current) {
-      videoRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch((err) => {
-          console.warn('[DemoVideo] Autoplay blocked, awaiting interaction:', err);
-          setIsPlaying(false);
-        });
-    }
-  }, [hasRequestedPlay, blobUrl]);
-
-  // Cleanup object URL on unmount
-  useEffect(() => {
-    return () => {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    };
-  }, [blobUrl]);
 
   const handleStartPlay = () => {
+    setLoadError(false);
     setHasRequestedPlay(true);
-    if (!blobUrl && !isLoading) {
-      startLoadingVideo();
-    } else if (videoRef.current) {
-      if (videoRef.current.paused) {
-        videoRef.current.play();
-        setIsPlaying(true);
-      } else {
-        videoRef.current.pause();
-        setIsPlaying(false);
-      }
-    }
   };
 
-  const handleTogglePlay = () => {
-    if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play();
-      setIsPlaying(true);
-    } else {
-      videoRef.current.pause();
-      setIsPlaying(false);
+  useEffect(() => {
+    if (hasRequestedPlay && videoRef.current) {
+      videoRef.current.play().catch(() => {
+        // User can press play directly on native controls if autoplay is blocked
+      });
     }
-  };
-
-  const handleFullscreen = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!videoRef.current) return;
-    if (videoRef.current.requestFullscreen) {
-      videoRef.current.requestFullscreen();
-    }
-  };
+  }, [hasRequestedPlay]);
 
   return (
     <section
@@ -180,102 +91,44 @@ export default function DemoVideoSection() {
                     d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
                   />
                 </svg>
-                <span className="truncate">repopulse-ai.singhnaveen360.workers.dev</span>
+                <span className="truncate">{APP_HOST}</span>
                 <span className="ml-auto text-[10px] text-emerald-400 font-semibold uppercase tracking-wider bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
                   Live
                 </span>
               </div>
             </div>
-            {hasRequestedPlay && blobUrl && (
-              <button
-                onClick={handleFullscreen}
-                className="p-1 rounded hover:bg-zinc-700/50 text-zinc-400 hover:text-zinc-200 transition-colors"
-                aria-label="Fullscreen"
-                title="Fullscreen"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
 
           {/* Viewport Area */}
           <div className="relative aspect-video w-full overflow-hidden bg-[#0a0d12]">
-            {/* STATE 1: ACTIVE VIDEO PLAYER (When user has clicked play and blob is loaded) */}
-            {hasRequestedPlay && blobUrl ? (
-              <div className="relative w-full h-full cursor-pointer group/video" onClick={handleTogglePlay}>
-                <video
-                  ref={videoRef}
-                  className="w-full h-full object-cover"
-                  playsInline
-                  controls={false}
-                  src={blobUrl}
-                  onEnded={() => setIsPlaying(false)}
-                  onPause={() => setIsPlaying(false)}
-                  onPlay={() => setIsPlaying(true)}
-                />
-
-                {/* Subtle Hover Controls Overlay */}
-                <div
-                  className={`absolute inset-0 flex items-center justify-center bg-black/30 transition-opacity duration-300 ${
-                    isPlaying ? 'opacity-0 group-hover/video:opacity-100' : 'opacity-100'
-                  }`}
-                >
-                  <button
-                    onClick={handleTogglePlay}
-                    className="flex items-center justify-center w-16 h-16 rounded-full bg-amber-500/90 hover:bg-amber-400 text-black shadow-lg shadow-amber-500/30 transition-transform active:scale-95"
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-7 h-7 fill-black text-black" />
-                    ) : (
-                      <Play className="w-7 h-7 ml-1 fill-black text-black" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            ) : hasRequestedPlay && isLoading ? (
-              /* STATE 2: LOADING PROGRESS STATE (User clicked play, streaming from CDN) */
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 bg-[#0a0d12] text-center">
-                <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mb-4">
-                  <Play className="w-7 h-7 text-amber-400 animate-pulse ml-0.5" />
-                </div>
-                <h3 className="text-base font-semibold text-white mb-2 font-mono">
-                  Streaming Walkthrough Video
-                </h3>
-                <p className="text-xs text-zinc-400 max-w-sm mb-4">
-                  Buffering HD walkthrough from storage...
-                </p>
-
-                {/* Progress bar */}
-                <div className="w-64 h-2 rounded-full bg-zinc-800 overflow-hidden mb-2 border border-zinc-700/50">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-200"
-                    style={{ width: `${Math.max(loadProgress, 8)}%` }}
-                  />
-                </div>
-                <span className="text-[11px] font-mono text-amber-400 font-semibold">
-                  {loadProgress > 0 ? `${loadProgress}% Buffered` : 'Connecting to edge network...'}
-                </span>
-              </div>
+            {hasRequestedPlay && !loadError ? (
+              <video
+                ref={videoRef}
+                className="w-full h-full object-contain bg-black"
+                playsInline
+                controls
+                preload="none"
+                src={VIDEO_URL}
+                onError={() => setLoadError(true)}
+              />
             ) : loadError ? (
-              /* STATE 3: RETRY ERROR STATE */
               <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#0a0d12]">
                 <p className="text-sm text-red-400 mb-3">Unable to stream video file at this time.</p>
                 <button
+                  type="button"
                   onClick={handleStartPlay}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-white border border-zinc-700 font-mono transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-white border border-zinc-700 font-mono transition-colors cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> Retry Playback
+                  Retry Playback
                 </button>
               </div>
             ) : (
-              /* STATE 4: INSTANT POSTER FACADE (< 5ms render, ZERO video bytes downloaded) */
-              <div
+              /* Instant keyboard-accessible poster button (0 video bytes downloaded before click) */
+              <button
+                type="button"
                 onClick={handleStartPlay}
-                onMouseEnter={() => {
-                  // Pre-warm DNS / connection on hover without downloading full video
-                }}
-                className="relative w-full h-full cursor-pointer select-none overflow-hidden group/poster"
+                aria-label="Play GitContextGen walkthrough video"
+                className="relative w-full h-full text-left cursor-pointer select-none overflow-hidden group/poster focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
                 {/* Simulated High-Fidelity Workspace Mockup Background */}
                 <div className="absolute inset-0 bg-gradient-to-br from-[#0c1017] via-[#080b0f] to-[#040608] p-5 sm:p-8 flex flex-col justify-between">
@@ -342,7 +195,7 @@ export default function DemoVideoSection() {
                         0 Exposed Secrets
                       </p>
                       <span className="text-[10px] text-emerald-400 font-mono">
-                        ✓ 7 Classes Shielded
+                        ✓ 16 Rules / 12+ Classes
                       </span>
                     </div>
                   </div>
@@ -351,7 +204,7 @@ export default function DemoVideoSection() {
                   <div className="flex items-center justify-between border-t border-zinc-800/80 pt-3 text-[11px] font-mono text-zinc-500">
                     <span className="flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                      Zero-Telemetry Sandbox
+                      Secret-Scrubbed Sandbox
                     </span>
                     <span className="flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
@@ -384,7 +237,7 @@ export default function DemoVideoSection() {
                     </p>
                   </div>
                 </div>
-              </div>
+              </button>
             )}
           </div>
         </div>

@@ -50,10 +50,10 @@ CREATE TABLE IF NOT EXISTS public.subscribers (
 -- Indexes for High-Performance Querying
 -- ==============================================================================
 CREATE INDEX IF NOT EXISTS idx_projects_user_id ON public.projects(user_id);
-CREATE INDEX IF NOT EXISTS idx_projects_slug ON public.projects(slug);
 CREATE INDEX IF NOT EXISTS idx_doc_assets_project_id ON public.doc_assets(project_id);
 CREATE INDEX IF NOT EXISTS idx_releases_project_id ON public.releases(project_id);
 CREATE INDEX IF NOT EXISTS idx_subscribers_project_id ON public.subscribers(project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_project_lower_email ON public.subscribers(project_id, lower(email));
 
 -- ==============================================================================
 -- Row Level Security (RLS) Policies - Strict Tenant & User Isolation
@@ -69,6 +69,7 @@ ALTER TABLE public.subscribers ENABLE ROW LEVEL SECURITY;
 -- Projects Policies
 -- ------------------------------------------------------------------------------
 -- Project Owners have full access to their own projects
+DROP POLICY IF EXISTS "Users can manage their own projects" ON public.projects;
 CREATE POLICY "Users can manage their own projects"
   ON public.projects
   FOR ALL
@@ -77,6 +78,7 @@ CREATE POLICY "Users can manage their own projects"
   WITH CHECK (auth.uid() = user_id);
 
 -- Restrict direct table SELECT to project owners only; prevent anon harvesting of webhook_secret & user_id
+DROP POLICY IF EXISTS "Owners can view full project details" ON public.projects;
 CREATE POLICY "Owners can view full project details"
   ON public.projects
   FOR SELECT
@@ -97,6 +99,7 @@ GRANT SELECT ON public.public_projects TO authenticated;
 -- Doc Assets Policies
 -- ------------------------------------------------------------------------------
 -- Only workspace owners can insert/update/delete doc assets
+DROP POLICY IF EXISTS "Owners can manage doc assets" ON public.doc_assets;
 CREATE POLICY "Owners can manage doc assets"
   ON public.doc_assets
   FOR ALL
@@ -122,6 +125,7 @@ CREATE POLICY "Owners can manage doc assets"
 -- Releases Policies
 -- ------------------------------------------------------------------------------
 -- Workspace owners can manage releases
+DROP POLICY IF EXISTS "Owners can manage releases" ON public.releases;
 CREATE POLICY "Owners can manage releases"
   ON public.releases
   FOR ALL
@@ -149,6 +153,7 @@ CREATE POLICY "Owners can manage releases"
 -- Subscriber mutations must pass server-side validation/rate-limiting via service_role (never direct anon PostgREST writes)
 
 -- Only workspace owners can view their subscriber email list
+DROP POLICY IF EXISTS "Owners can view subscribers" ON public.subscribers;
 CREATE POLICY "Owners can view subscribers"
   ON public.subscribers
   FOR SELECT
@@ -193,7 +198,6 @@ CREATE TABLE IF NOT EXISTS public.dfy_onboardings (
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_user_subscriptions_user_id ON public.user_subscriptions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_subscriptions_tier ON public.user_subscriptions(tier);
 CREATE INDEX IF NOT EXISTS idx_dfy_onboardings_user_id ON public.dfy_onboardings(user_id);
 
@@ -201,6 +205,7 @@ ALTER TABLE public.user_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dfy_onboardings ENABLE ROW LEVEL SECURITY;
 
 -- Subscriptions Policies
+DROP POLICY IF EXISTS "Users can view their own subscription" ON public.user_subscriptions;
 CREATE POLICY "Users can view their own subscription"
   ON public.user_subscriptions
   FOR SELECT
@@ -208,11 +213,15 @@ CREATE POLICY "Users can view their own subscription"
   USING (auth.uid() = user_id);
 
 -- DFY Onboardings Policies
+DROP POLICY IF EXISTS "Users can view their own DFY onboarding status" ON public.dfy_onboardings;
 CREATE POLICY "Users can view their own DFY onboarding status"
   ON public.dfy_onboardings
   FOR SELECT
   TO authenticated
   USING (auth.uid() = user_id);
+
+REVOKE ALL ON public.projects, public.doc_assets, public.releases, public.subscribers, public.user_subscriptions, public.dfy_onboardings FROM anon, PUBLIC;
+REVOKE INSERT, UPDATE, DELETE ON public.user_subscriptions, public.dfy_onboardings FROM authenticated;
 
 
 
@@ -226,13 +235,12 @@ CREATE TABLE IF NOT EXISTS public.cache_store (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_cache_store_repo_key ON public.cache_store(repo_key);
 CREATE INDEX IF NOT EXISTS idx_cache_store_created_at ON public.cache_store(created_at);
 
 ALTER TABLE public.cache_store ENABLE ROW LEVEL SECURITY;
 
 -- Locked down: cache_store is read/written exclusively by server-side createAdminClient() (service_role)
-REVOKE ALL ON public.cache_store FROM anon, authenticated;
+REVOKE ALL ON public.cache_store FROM anon, authenticated, PUBLIC;
 REVOKE INSERT, UPDATE, DELETE ON public.subscribers FROM anon, authenticated;
 
 -- ==============================================================================
@@ -255,22 +263,28 @@ CREATE INDEX IF NOT EXISTS idx_project_memories_user_repo ON public.project_memo
 
 ALTER TABLE public.project_memories ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view their own project memories" ON public.project_memories;
 CREATE POLICY "Users can view their own project memories"
   ON public.project_memories FOR SELECT TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can insert their own project memories" ON public.project_memories;
 CREATE POLICY "Users can insert their own project memories"
   ON public.project_memories FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can update their own project memories" ON public.project_memories;
 CREATE POLICY "Users can update their own project memories"
   ON public.project_memories FOR UPDATE TO authenticated
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can delete their own project memories" ON public.project_memories;
 CREATE POLICY "Users can delete their own project memories"
   ON public.project_memories FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
+
+REVOKE ALL ON public.project_memories FROM anon, PUBLIC;
 
 -- ==============================================================================
 -- 9. Personal Remote MCP Access Tokens (SHA-256 Hashed Bearer Credentials)
@@ -289,19 +303,51 @@ CREATE INDEX IF NOT EXISTS idx_user_mcp_tokens_user ON public.user_mcp_tokens(us
 
 ALTER TABLE public.user_mcp_tokens ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS "Users can view their own MCP tokens" ON public.user_mcp_tokens;
 CREATE POLICY "Users can view their own MCP tokens"
   ON public.user_mcp_tokens FOR SELECT TO authenticated
   USING (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Users can create their own MCP tokens" ON public.user_mcp_tokens;
 CREATE POLICY "Users can create their own MCP tokens"
   ON public.user_mcp_tokens FOR INSERT TO authenticated
   WITH CHECK (auth.uid() = user_id);
 
-CREATE POLICY "Users can update their own MCP tokens"
-  ON public.user_mcp_tokens FOR UPDATE TO authenticated
-  USING (auth.uid() = user_id)
-  WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users can update their own MCP tokens" ON public.user_mcp_tokens;
 
+DROP POLICY IF EXISTS "Users can delete their own MCP tokens" ON public.user_mcp_tokens;
 CREATE POLICY "Users can delete their own MCP tokens"
   ON public.user_mcp_tokens FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
+
+REVOKE ALL ON public.user_mcp_tokens FROM anon, PUBLIC;
+REVOKE SELECT, UPDATE ON public.user_mcp_tokens FROM authenticated;
+GRANT SELECT (id, user_id, label, token_prefix, last_used_at, created_at)
+  ON public.user_mcp_tokens TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.enforce_max_mcp_tokens_per_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  existing_count INTEGER;
+BEGIN
+  SELECT COUNT(*) INTO existing_count
+  FROM public.user_mcp_tokens
+  WHERE user_id = NEW.user_id;
+
+  IF existing_count >= 5 THEN
+    RAISE EXCEPTION 'Maximum of 5 active MCP access tokens allowed per account.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_max_mcp_tokens ON public.user_mcp_tokens;
+CREATE TRIGGER trg_enforce_max_mcp_tokens
+  BEFORE INSERT ON public.user_mcp_tokens
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_max_mcp_tokens_per_user();

@@ -12,19 +12,21 @@ export function buildUniversalLlmPrimer(
 ): string {
   const repoKey = `${result.owner}/${result.repo}`;
   const outputs = result.monetizableOutputs;
-  const framework = outputs?.framework || 'Detected Repository Stack';
-  const archetype = result.archetype || outputs?.archetype || 'APPLICATION';
-  const branch = result.defaultBranch || 'main';
-  const commands = outputs?.onboarding?.devCommands?.slice(0, 5) || [];
+  const framework = sanitizeSecrets(outputs?.framework || 'Detected Repository Stack').slice(0, 120);
+  const archetype = sanitizeSecrets(result.archetype || outputs?.archetype || 'APPLICATION').slice(0, 60);
+  const branch = sanitizeSecrets(result.defaultBranch || 'main').slice(0, 100);
+  const commands = (outputs?.onboarding?.devCommands || [])
+    .slice(0, 5)
+    .map((c) => sanitizeSecrets(c).slice(0, 120));
 
   const treeLines = (result.fileTreeSummary || '')
     .split('\n')
-    .map((l) => l.trim())
+    .map((l) => sanitizeSecrets(l.trim()).slice(0, 160))
     .filter((l) => l && !l.startsWith('...'))
     .slice(0, 30);
 
   const memoryLines = memories.slice(0, 12).map((m) => {
-    const cleanTopic = sanitizeSecrets(m.topic).trim();
+    const cleanTopic = sanitizeSecrets(m.topic).trim().slice(0, 160);
     const cleanContent = sanitizeSecrets(m.content).replace(/\s+/g, ' ').trim().slice(0, 280);
     return `- [${m.category}] **${cleanTopic}**: ${cleanContent}`;
   });

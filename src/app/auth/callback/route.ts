@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { createProject } from '@/lib/db';
-import { isValidGitHubOwner, isValidGitHubRepo, sanitizeRedirectPath } from '@/lib/github';
+import { createProject, getUserProjects } from '@/lib/db';
+import { validateRepoCreationLimit } from '@/lib/entitlements';
+import { isValidGitHubOwner, isValidGitHubRepo, parseGitHubUrl, sanitizeRedirectPath } from '@/lib/github';
 import { APP_HOST, APP_ORIGIN } from '@/lib/config';
 
 function resolveSafeRedirectOrigin(request: Request): string {
@@ -23,7 +24,7 @@ function resolveSafeRedirectOrigin(request: Request): string {
 }
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const rawNext = searchParams.get('next');
   const saveOwner = searchParams.get('save_owner');
@@ -44,16 +45,29 @@ export async function GET(request: Request) {
           const { data: { user } } = await supabase.auth.getUser();
           if (user) {
             const repoUrl = `https://github.com/${saveOwner}/${saveRepo}`;
-            const slug = `${saveRepo}-${Math.random().toString(36).substring(2, 7)}`.toLowerCase();
-            const project = await createProject({
-              user_id: user.id,
-              repo_name: `${saveOwner}/${saveRepo}`,
-              repo_url: repoUrl,
-              slug,
-              status: 'completed',
+            const canonicalKey = `${saveOwner}/${saveRepo}`.toLowerCase();
+            const existingProjects = await getUserProjects(user.id);
+            const duplicate = existingProjects.find((p) => {
+              const parsed = parseGitHubUrl(p.repo_url);
+              return parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === canonicalKey;
             });
-            if (project?.id) {
-              safeNext = `/dashboard/${project.id}`;
+            if (duplicate?.id) {
+              safeNext = `/dashboard/${duplicate.id}`;
+            } else {
+              const limitCheck = await validateRepoCreationLimit(user.id);
+              if (limitCheck.allowed) {
+                const slug = `${saveRepo}-${Math.random().toString(36).substring(2, 7)}`.toLowerCase();
+                const project = await createProject({
+                  user_id: user.id,
+                  repo_name: `${saveOwner}/${saveRepo}`,
+                  repo_url: repoUrl,
+                  slug,
+                  status: 'analyzing',
+                });
+                if (project?.id) {
+                  safeNext = `/dashboard/${project.id}`;
+                }
+              }
             }
           }
         } catch (saveErr) {

@@ -4,6 +4,8 @@ import { getUpstashRedis } from '../redis';
 import { DeepSeekAnalysisOptions, DeepSeekAnalysisResult, SubscriptionTier } from '../types';
 import { getCachedData, setCachedData } from '../cacheStore';
 import { CodebaseAnalysisInput, detectFramework } from '../analyzer/engine';
+import { sanitizeSecrets } from '../sanitizer/engine';
+import { APP_HOST } from '../config';
 
 /**
  * -------------------------------------------------------------------------
@@ -45,8 +47,23 @@ interface LocalStoreState {
   userMonthlyCounts: Map<string, number>;
   dailySpendingUsd: Map<string, number>;
   circuitBreakerTripped: boolean;
+  circuitBreakerTrippedAt?: number;
   circuitBreakerReason?: string;
   consecutiveErrors: number;
+}
+
+const CIRCUIT_BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
+const USER_GITHUB_HOURLY_FETCH_LIMIT = 40;
+const MAX_LOCAL_STATE_ENTRIES = 2000;
+
+function trimMapSize<K, V>(map: Map<K, V>): void {
+  if (map.size <= MAX_LOCAL_STATE_ENTRIES) return;
+  const excess = map.size - MAX_LOCAL_STATE_ENTRIES;
+  const iter = map.keys();
+  for (let i = 0; i < excess; i++) {
+    const key = iter.next().value;
+    if (key !== undefined) map.delete(key);
+  }
 }
 
 const localState: LocalStoreState = {
@@ -312,12 +329,13 @@ export async function incrementUsageCounter(
     const guestKey = `deepseek:ratelimit:ip:${userIp}:${dateKey}`;
     if (redis) {
       try {
-        await redis.incr(guestKey);
-        await redis.expire(guestKey, 86400); // 24h
+        const count = await redis.incr(guestKey);
+        if (count === 1) await redis.expire(guestKey, 86400); // 24h
       } catch {}
     }
     const cur = localState.guestCounts.get(guestKey) || 0;
     localState.guestCounts.set(guestKey, cur + 1);
+    trimMapSize(localState.guestCounts);
   } else {
     const minuteWindow = Math.floor(Date.now() / 60000);
     const rateLimitKey = `deepseek:ratelimit:user:${userId}:min:${minuteWindow}`;
@@ -326,10 +344,10 @@ export async function incrementUsageCounter(
 
     if (redis) {
       try {
-        await redis.incr(rateLimitKey);
-        await redis.expire(rateLimitKey, 120);
-        await redis.incr(monthlyQuotaKey);
-        await redis.expire(monthlyQuotaKey, 86400 * 32);
+        const minCount = await redis.incr(rateLimitKey);
+        if (minCount === 1) await redis.expire(rateLimitKey, 120);
+        const moCount = await redis.incr(monthlyQuotaKey);
+        if (moCount === 1) await redis.expire(monthlyQuotaKey, 86400 * 32);
       } catch {}
     }
 
@@ -340,9 +358,11 @@ export async function incrementUsageCounter(
     } else {
       curMin.count++;
     }
+    trimMapSize(localState.userMinuteCounts);
 
     const curMonth = localState.userMonthlyCounts.get(`${userId}:${monthKey}`) || 0;
     localState.userMonthlyCounts.set(`${userId}:${monthKey}`, curMonth + 1);
+    trimMapSize(localState.userMonthlyCounts);
   }
 }
 
@@ -350,19 +370,23 @@ const GUEST_GITHUB_HOURLY_FETCH_LIMIT = 15;
 
 /**
  * Pre-fetch Anti-DoS Rate Limiter protecting server GITHUB_TOKEN (5,000 req/hr limit)
- * against unauthenticated exhaustion floods on cache misses.
+ * against exhaustion floods on cache misses (both guest and signed-in users).
  */
 export async function checkAndRecordGitHubFetchLimit(
   userIp: string,
   userId?: string,
   hasUserToken?: boolean
 ): Promise<{ allowed: boolean; reason?: string }> {
-  if (hasUserToken || userId) {
+  if (hasUserToken) {
     return { allowed: true };
   }
 
+  const isSignedIn = Boolean(userId);
+  const limit = isSignedIn ? USER_GITHUB_HOURLY_FETCH_LIMIT : GUEST_GITHUB_HOURLY_FETCH_LIMIT;
   const hourWindow = Math.floor(Date.now() / 3_600_000);
-  const fetchKey = `github:fetchlimit:ip:${userIp}:${hourWindow}`;
+  const fetchKey = isSignedIn
+    ? `github:fetchlimit:user:${userId}:${hourWindow}`
+    : `github:fetchlimit:ip:${userIp}:${hourWindow}`;
   const redis = getRedis();
 
   if (redis) {
@@ -371,10 +395,12 @@ export async function checkAndRecordGitHubFetchLimit(
       if (current === 1) {
         await redis.expire(fetchKey, 3600);
       }
-      if (current > GUEST_GITHUB_HOURLY_FETCH_LIMIT) {
+      if (current > limit) {
         return {
           allowed: false,
-          reason: `Hourly guest analysis limit reached (${GUEST_GITHUB_HOURLY_FETCH_LIMIT}/hr). Sign in with GitHub to use your own API quota.`,
+          reason: isSignedIn
+            ? `Hourly repository analysis limit reached (${limit}/hr). Cached repositories load immediately.`
+            : `Hourly guest analysis limit reached (${limit}/hr). Sign in with GitHub for higher limits.`,
         };
       }
       return { allowed: true };
@@ -387,13 +413,16 @@ export async function checkAndRecordGitHubFetchLimit(
   const entry = localState.githubFetchCounts.get(fetchKey);
   if (!entry || now - entry.timestamp >= 3_600_000) {
     localState.githubFetchCounts.set(fetchKey, { count: 1, timestamp: now });
+    trimMapSize(localState.githubFetchCounts);
     return { allowed: true };
   }
 
-  if (entry.count >= GUEST_GITHUB_HOURLY_FETCH_LIMIT) {
+  if (entry.count >= limit) {
     return {
       allowed: false,
-      reason: `Hourly guest analysis limit reached (${GUEST_GITHUB_HOURLY_FETCH_LIMIT}/hr). Sign in with GitHub to use your own API quota.`,
+      reason: isSignedIn
+        ? `Hourly repository analysis limit reached (${limit}/hr). Cached repositories load immediately.`
+        : `Hourly guest analysis limit reached (${limit}/hr). Sign in with GitHub for higher limits.`,
     };
   }
 
@@ -430,8 +459,15 @@ export async function verifyTurnstileToken(
       signal: AbortSignal.timeout(5000),
     });
 
+    if (!res.ok) {
+      return { valid: false, reason: 'Turnstile verification service error' };
+    }
+
     const outcome = await res.json();
-    if (outcome.success) {
+    if (outcome?.success) {
+      if (process.env.NODE_ENV === 'production' && outcome.hostname && outcome.hostname !== APP_HOST) {
+        return { valid: false, reason: 'Turnstile hostname mismatch' };
+      }
       return { valid: true };
     }
     return { valid: false, reason: 'Turnstile verification failed' };
@@ -480,12 +516,20 @@ export function getDeepSeekCircuitBreakerState(): {
   }
 
   if (localState.circuitBreakerTripped) {
-    return {
-      isTripped: true,
-      dailySpendingUsd: spending,
-      dailyBudgetUsd: budget,
-      reason: localState.circuitBreakerReason || 'Circuit breaker tripped due to consecutive failures',
-    };
+    const trippedAt = localState.circuitBreakerTrippedAt || 0;
+    if (trippedAt > 0 && Date.now() - trippedAt >= CIRCUIT_BREAKER_COOLDOWN_MS) {
+      localState.circuitBreakerTripped = false;
+      localState.circuitBreakerTrippedAt = undefined;
+      localState.circuitBreakerReason = undefined;
+      localState.consecutiveErrors = 0;
+    } else {
+      return {
+        isTripped: true,
+        dailySpendingUsd: spending,
+        dailyBudgetUsd: budget,
+        reason: localState.circuitBreakerReason || 'Circuit breaker active due to consecutive failures',
+      };
+    }
   }
 
   return {
@@ -497,6 +541,7 @@ export function getDeepSeekCircuitBreakerState(): {
 
 export function resetDeepSeekCircuitBreaker(): void {
   localState.circuitBreakerTripped = false;
+  localState.circuitBreakerTrippedAt = undefined;
   localState.circuitBreakerReason = undefined;
   localState.consecutiveErrors = 0;
   const dateKey = getUtcDateKey();
@@ -525,8 +570,23 @@ export async function recordUsageTokens(
   localState.dailySpendingUsd.set(dateKey, newSpending);
 
   const budget = getDailyBudgetLimit();
-  if (newSpending >= budget) {
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const spendKey = `deepseek:spend:${dateKey}`;
+      const microUsd = Math.round(cost * 1_000_000);
+      const totalMicro = await redis.incrby(spendKey, microUsd);
+      if (totalMicro === microUsd) await redis.expire(spendKey, 86400 * 2);
+      const distributedUsd = totalMicro / 1_000_000;
+      localState.dailySpendingUsd.set(dateKey, Math.max(newSpending, distributedUsd));
+    } catch {
+      // Retain local spend tracking
+    }
+  }
+
+  if ((localState.dailySpendingUsd.get(dateKey) || newSpending) >= budget) {
     localState.circuitBreakerTripped = true;
+    localState.circuitBreakerTrippedAt = Date.now();
     localState.circuitBreakerReason = `Daily budget exceeded ($${newSpending.toFixed(4)} >= $${budget.toFixed(2)})`;
     console.warn(`[DeepSeek Budget] Circuit breaker tripped for ${dateKey}: $${newSpending.toFixed(4)} spent.`);
   }
@@ -598,9 +658,39 @@ export async function generateDeepSeekContext(
     return cachedResult;
   }
 
+  // Check distributed daily spending in Redis before dispatching DeepSeek call
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const spendKey = `deepseek:spend:${getUtcDateKey()}`;
+      const remoteMicro = (await redis.get<number>(spendKey)) || 0;
+      const remoteUsd = remoteMicro / 1_000_000;
+      const budget = getDailyBudgetLimit();
+      if (remoteUsd >= budget) {
+        localState.dailySpendingUsd.set(getUtcDateKey(), remoteUsd);
+        return {
+          content: generateLocalFallbackContext(options.condensedAstContext, options),
+          engine: 'local',
+          cached: false,
+          reason: `Daily DeepSeek budget limit ($${budget.toFixed(2)}) reached ($${remoteUsd.toFixed(4)} spent)`,
+        };
+      }
+    } catch {
+      // Fall back to local spend tracker
+    }
+  }
+
   // Verify API Key Configuration
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey || apiKey.includes('your_deepseek_api_key_here')) {
+  const apiKey = (process.env.DEEPSEEK_API_KEY || '').trim();
+  const lowerKey = apiKey.toLowerCase();
+  if (
+    !apiKey ||
+    lowerKey.includes('your_deepseek') ||
+    lowerKey.includes('placeholder') ||
+    lowerKey.includes('changeme') ||
+    lowerKey.includes('mock') ||
+    lowerKey.includes('dummy')
+  ) {
     return {
       content: generateLocalFallbackContext(options.condensedAstContext, options),
       engine: 'local',
@@ -608,6 +698,9 @@ export async function generateDeepSeekContext(
       reason: 'DEEPSEEK_API_KEY not configured or placeholder detected',
     };
   }
+
+  // Scrub secrets before outbound LLM transmission
+  const sanitizedAstContext = sanitizeSecrets(options.condensedAstContext.slice(0, MAX_INPUT_CHARS));
 
   // 3. Dispatch DeepSeek Request with Strict Caps
   const controller = new AbortController();
@@ -626,7 +719,7 @@ export async function generateDeepSeekContext(
           { role: 'system', content: STATIC_SYSTEM_PROMPT_PREFIX },
           {
             role: 'user',
-            content: `Analyze this condensed AST repository dossier and synthesize a high-fidelity development context dossier:\n\n${options.condensedAstContext}`,
+            content: `Analyze this condensed AST repository dossier and synthesize a high-fidelity development context dossier:\n\n${sanitizedAstContext}`,
           },
         ],
         max_tokens: MAX_COMPLETION_TOKENS,
@@ -635,12 +728,11 @@ export async function generateDeepSeekContext(
       signal: controller.signal,
     });
 
-    clearTimeout(timeoutId);
-
     if (!response.ok) {
       localState.consecutiveErrors++;
       if (localState.consecutiveErrors >= 3) {
         localState.circuitBreakerTripped = true;
+        localState.circuitBreakerTrippedAt = Date.now();
         localState.circuitBreakerReason = `Circuit breaker tripped after 3 consecutive DeepSeek HTTP ${response.status} errors`;
       }
       return {
@@ -686,18 +778,22 @@ export async function generateDeepSeekContext(
     await cacheLlmOutput(options.repoOwner, options.repoName, options.commitSha, finalResult);
 
     return finalResult;
-  } catch (error: any) {
-    clearTimeout(timeoutId);
+  } catch (error: unknown) {
     localState.consecutiveErrors++;
     if (localState.consecutiveErrors >= 3) {
       localState.circuitBreakerTripped = true;
+      localState.circuitBreakerTrippedAt = Date.now();
       localState.circuitBreakerReason = 'Circuit breaker tripped due to consecutive network failures';
     }
+    const isAbort = error instanceof Error && error.name === 'AbortError';
+    console.error('[DeepSeek] Request failed:', isAbort ? 'timeout (18s)' : error);
     return {
       content: generateLocalFallbackContext(options.condensedAstContext, options),
       engine: 'local',
       cached: false,
-      reason: error?.name === 'AbortError' ? 'DeepSeek API timed out (18s)' : error?.message || 'Network error',
+      reason: isAbort ? 'DeepSeek API timed out (18s)' : 'DeepSeek API network error',
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

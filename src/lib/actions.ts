@@ -34,7 +34,6 @@ import {
 import { sendBroadcastEmail } from './resend';
 import { auditPackageVulnerabilities } from './integrations/osv';
 import { generateKrokiDiagramUrls } from './integrations/kroki';
-import { auditEcosystemFrameworks } from './integrations/registries';
 import { generateReadinessRadarChartUrl } from './integrations/quickchart';
 import { createClient } from './supabase/server';
 import { validateRepoCreationLimit, getUserEntitlements } from './entitlements';
@@ -62,6 +61,32 @@ const MAX_README_CHARS = 25_000;
 const MAX_MARKDOWN_CHARS = 200_000;
 const MAX_MERMAID_CHARS = 100_000;
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
+
+function createActionRequestId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 7)}`;
+}
+
+function stripWebhookSecret<T>(project: T): T {
+  if (!project || typeof project !== 'object') return project;
+  const copy = { ...(project as Record<string, unknown>) };
+  delete copy.webhook_secret;
+  return copy as T;
+}
+
+function scrubNestedStrings(value: unknown, depth = 0): unknown {
+  if (depth > 8) return undefined;
+  if (typeof value === 'string') return sanitizeSecrets(value);
+  if (Array.isArray(value)) return value.slice(0, 500).map((item) => scrubNestedStrings(item, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = scrubNestedStrings(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
 
 const actionRateLimits = new Map<string, { count: number; expires: number }>();
 
@@ -144,6 +169,7 @@ export async function analyzeRepositoryAction(
     userId?: string;
     userTier?: 'FREE' | 'STARTER' | 'PRO' | 'AGENCY';
     turnstileToken?: string;
+    bypassCache?: boolean;
   }
 ): Promise<{ success: boolean; data?: RepositoryAnalysisResult; cached?: boolean; error?: string }> {
   try {
@@ -181,17 +207,19 @@ export async function analyzeRepositoryAction(
     }
 
     const cacheKey = `${parsed.owner}/${parsed.repo}`.toLowerCase();
-    const existingCache = analysisCache.get(cacheKey);
+    const shouldBypassCache = Boolean(options?.bypassCache);
+    if (!shouldBypassCache) {
+      const existingCache = analysisCache.get(cacheKey);
+      if (existingCache && Date.now() - existingCache.timestamp < CACHE_TTL_MS) {
+        return { success: true, data: existingCache.data, cached: true };
+      }
 
-    if (existingCache && Date.now() - existingCache.timestamp < CACHE_TTL_MS) {
-      return { success: true, data: existingCache.data, cached: true };
-    }
-
-    // L2 Database Cache Check: Bypass GitHub API if cached within 12 hours
-    const l2Cached = await getL2CachedAnalysis(parsed.owner, parsed.repo);
-    if (l2Cached) {
-      setInCache(cacheKey, { data: l2Cached, timestamp: Date.now() });
-      return { success: true, data: l2Cached, cached: true };
+      // L2 Database Cache Check: Bypass GitHub API if cached within 12 hours
+      const l2Cached = await getL2CachedAnalysis(parsed.owner, parsed.repo);
+      if (l2Cached) {
+        setInCache(cacheKey, { data: l2Cached, timestamp: Date.now() });
+        return { success: true, data: l2Cached, cached: true };
+      }
     }
 
     // Pre-Fetch Anti-DoS Rate Limiter & Turnstile Guard (protects server GITHUB_TOKEN on cache misses)
@@ -213,7 +241,7 @@ export async function analyzeRepositoryAction(
     void userToken;
     const repoInfo = await fetchGitHubRepoDetails(parsed.owner, parsed.repo);
 
-    const [contextMarkdown, vulnSummary, frameworkInsights] = await Promise.all([
+    const [contextMarkdown, vulnSummary] = await Promise.all([
       generateClaudeContext(
         `${repoInfo.owner}/${repoInfo.repo}`,
         repoInfo.fileTreeSummary,
@@ -221,7 +249,6 @@ export async function analyzeRepositoryAction(
         repoInfo.manifestContent
       ),
       auditPackageVulnerabilities(repoInfo.parsedDependencies, repoInfo.ecosystem),
-      auditEcosystemFrameworks(repoInfo.parsedDependencies, repoInfo.ecosystem),
     ]);
 
     const readinessResult = calculateReadinessScore(
@@ -340,11 +367,16 @@ ${finalClaudeMd.replace(/^#\s+CLAUDE\.md[^\n]*\n/, '')}`;
     }
 
     return { success: true, data: result, cached: false };
-  } catch (err: any) {
-    console.error('Error analyzing repository:', err);
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('anl');
+    console.error(`[analyzeRepositoryAction] [${requestId}]`, err);
+    const msg = err instanceof Error ? err.message : '';
+    const safeMsg = msg.includes('Private repositories') || msg.includes('rate limit') || msg.includes('not found') || msg.includes('404')
+      ? msg.slice(0, 200)
+      : `Failed to analyze repository. Please verify the URL and try again. (ref: ${requestId})`;
     return {
       success: false,
-      error: err?.message || 'Failed to analyze repository. Please verify the URL and try again.',
+      error: safeMsg,
     };
   }
 }
@@ -377,8 +409,10 @@ export async function switchExportFormatAction(
     // Use deterministic local synthesis ($0 cost, bounded execution) for interactive format switching
     const content = await generateContextExport(repoName.trim(), fileTreeSummary, format, readmeContent, undefined, { allowLlm: false });
     return { success: true, content };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to generate context export format.' };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('exp');
+    console.error(`[switchExportFormatAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to generate context export format. (ref: ${requestId})` };
   }
 }
 
@@ -395,9 +429,11 @@ export async function getUserProjectsAction(): Promise<{ success: boolean; data?
       return { success: false, error: 'Rate limit exceeded.' };
     }
     const projects = await getUserProjects(user.id);
-    return { success: true, data: projects };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to load projects.' };
+    return { success: true, data: projects.map((p) => stripWebhookSecret(p)) };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('lst');
+    console.error(`[getUserProjectsAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to load projects. (ref: ${requestId})` };
   }
 }
 
@@ -415,35 +451,42 @@ export async function getProjectAction(projectId: string): Promise<{ success: bo
     const project = await getProjectById(projectId.trim(), user.id);
     if (!project) return { success: false, error: 'Project not found or access denied.' };
 
+    const safeResults =
+      project.analysis_results && typeof project.analysis_results === 'object' && !Array.isArray(project.analysis_results)
+        ? project.analysis_results
+        : undefined;
+
     // Hydrate missing fileTreeSummary or receipt fields from L2 cache when available
-    if (project.repo_url && !project.analysis_results?.fileTreeSummary) {
+    if (project.repo_url && !safeResults?.fileTreeSummary) {
       const parsed = parseGitHubUrl(project.repo_url);
       if (parsed?.owner && parsed?.repo) {
         const l2 = await getL2CachedAnalysis(parsed.owner, parsed.repo).catch(() => null);
         if (l2) {
-          const baseOutputs = project.analysis_results || l2.monetizableOutputs;
-          if (baseOutputs) {
+          const baseOutputs = safeResults || l2.monetizableOutputs;
+          if (baseOutputs && typeof baseOutputs === 'object') {
             project.analysis_results = {
               ...baseOutputs,
-              defaultBranch: project.analysis_results?.defaultBranch || l2.defaultBranch,
+              defaultBranch: safeResults?.defaultBranch || l2.defaultBranch,
               fileTreeSummary: l2.fileTreeSummary,
-              commitSha: project.analysis_results?.commitSha || l2.commitSha,
-              totalFiles: project.analysis_results?.totalFiles ?? l2.totalFiles,
-              skippedFilesCount: project.analysis_results?.skippedFilesCount ?? l2.skippedFilesCount,
-              sanitizedSecretsCount: project.analysis_results?.sanitizedSecretsCount ?? l2.sanitizedSecretsCount,
-              sanitizedSecretTypes: project.analysis_results?.sanitizedSecretTypes ?? l2.sanitizedSecretTypes,
-              licenseSpdx: project.analysis_results?.licenseSpdx || l2.licenseSpdx,
-              vulnerabilityCount: project.analysis_results?.vulnerabilityCount ?? l2.vulnerabilityCount,
-              criticalVulnerabilityCount: project.analysis_results?.criticalVulnerabilityCount ?? l2.criticalVulnerabilityCount,
+              commitSha: safeResults?.commitSha || l2.commitSha,
+              totalFiles: safeResults?.totalFiles ?? l2.totalFiles,
+              skippedFilesCount: safeResults?.skippedFilesCount ?? l2.skippedFilesCount,
+              sanitizedSecretsCount: safeResults?.sanitizedSecretsCount ?? l2.sanitizedSecretsCount,
+              sanitizedSecretTypes: safeResults?.sanitizedSecretTypes ?? l2.sanitizedSecretTypes,
+              licenseSpdx: safeResults?.licenseSpdx || l2.licenseSpdx,
+              vulnerabilityCount: safeResults?.vulnerabilityCount ?? l2.vulnerabilityCount,
+              criticalVulnerabilityCount: safeResults?.criticalVulnerabilityCount ?? l2.criticalVulnerabilityCount,
             };
           }
         }
       }
     }
 
-    return { success: true, data: project };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to load project.' };
+    return { success: true, data: stripWebhookSecret(project) };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('get');
+    console.error(`[getProjectAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to load project. (ref: ${requestId})` };
   }
 }
 
@@ -460,8 +503,10 @@ export async function getDocAssetsAction(projectId: string): Promise<{ success: 
     }
     const assets = await getDocAssets(projectId.trim(), user.id);
     return { success: true, data: assets };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to load document assets.' };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('doc');
+    console.error(`[getDocAssetsAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to load document assets. (ref: ${requestId})` };
   }
 }
 
@@ -483,12 +528,12 @@ export async function getReleasesAction(projectId: string): Promise<{ success: b
     if (!project) return { success: false, error: 'Project not found or access denied.' };
     const releases = await getReleases(projectId.trim());
     return { success: true, data: releases };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to load releases.' };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('rel');
+    console.error(`[getReleasesAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to load releases. (ref: ${requestId})` };
   }
 }
-
-const subscriberRateLimit = new Map<string, { count: number; expires: number }>();
 
 export async function saveProjectAction(payload: {
   repoUrl: string;
@@ -545,12 +590,24 @@ export async function saveProjectAction(payload: {
     const slug = (repoName + '-' + Math.random().toString(36).substring(2, 6)).toLowerCase();
 
     let enrichedOutputs = payload.analysis_results;
-    if (enrichedOutputs && typeof enrichedOutputs.fileTreeSummary === 'string') {
-      enrichedOutputs = {
-        ...enrichedOutputs,
-        fileTreeSummary: sanitizeSecrets(enrichedOutputs.fileTreeSummary.slice(0, 45000)),
-      };
+    if (enrichedOutputs !== undefined) {
+      if (typeof enrichedOutputs !== 'object' || enrichedOutputs === null || Array.isArray(enrichedOutputs)) {
+        return { success: false, error: 'Invalid analysis_results payload.' };
+      }
+      if (JSON.stringify(enrichedOutputs).length > 2_000_000) {
+        return { success: false, error: 'analysis_results exceeds maximum allowed size (2 MB).' };
+      }
+      enrichedOutputs = scrubNestedStrings(enrichedOutputs) as AnalyzedCodebaseOutputs;
+      if (typeof enrichedOutputs.fileTreeSummary === 'string') {
+        enrichedOutputs = {
+          ...enrichedOutputs,
+          fileTreeSummary: sanitizeSecrets(enrichedOutputs.fileTreeSummary.slice(0, 45000)),
+        };
+      }
     }
+
+    const safeContextMarkdown = sanitizeSecrets(payload.contextMarkdown);
+    const safeMermaidArchitecture = sanitizeSecrets(payload.mermaidArchitecture);
 
     const project = await createProject({
       user_id: user.id,
@@ -563,12 +620,13 @@ export async function saveProjectAction(payload: {
       audience_tone: 'technical',
     });
 
-    await saveDocAssets(project.id, payload.contextMarkdown, payload.mermaidArchitecture, user.id);
+    await saveDocAssets(project.id, safeContextMarkdown, safeMermaidArchitecture, user.id);
 
-    return { success: true, projectId: project.id, slug: project.slug, project };
+    return { success: true, projectId: project.id, slug: project.slug, project: stripWebhookSecret(project) };
   } catch (err: unknown) {
-    console.error('Error saving project:', err);
-    return { success: false, error: (err as any)?.message || 'Failed to securely save project workspace.' };
+    const requestId = createActionRequestId('sav');
+    console.error(`[saveProjectAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to securely save project workspace. (ref: ${requestId})` };
   }
 }
 
@@ -651,7 +709,7 @@ export async function createAndAnalyzeProjectAction(payload: {
       const isRateLimit = errMsg.includes('403') || errMsg.includes('429') || errMsg.includes('rate limit');
 
       let diagnostic = 'Failed to fetch repository from GitHub.';
-      let userError = errMsg;
+      let userError = 'Failed to fetch repository from GitHub. Please verify the URL and try again.';
       if (isPrivateOrNotFound) {
         userError = "Private repositories aren't supported yet, or this repository does not exist.";
         diagnostic = "Private repositories aren't supported yet. Please verify the repository is public and exists on GitHub.";
@@ -684,10 +742,10 @@ export async function createAndAnalyzeProjectAction(payload: {
     const mermaidArchitecture = monetizableOutputs.architecture.mermaidGraph;
 
     // Run peripheral integrations asynchronously in parallel
-    const [vulnSummary, frameworkInsights] = await Promise.all([
-      auditPackageVulnerabilities(repoInfo.parsedDependencies, repoInfo.ecosystem).catch(() => ({ totalVulnerabilities: 0, criticalCount: 0 })),
-      auditEcosystemFrameworks(repoInfo.parsedDependencies, repoInfo.ecosystem).catch(() => []),
-    ]);
+    const vulnSummary = await auditPackageVulnerabilities(repoInfo.parsedDependencies, repoInfo.ecosystem).catch(() => ({
+      totalVulnerabilities: 0,
+      criticalCount: 0,
+    }));
 
     const krokiUrls = generateKrokiDiagramUrls(mermaidArchitecture, repoInfo.repo);
     const readinessResult = calculateReadinessScore(
@@ -731,6 +789,8 @@ export async function createAndAnalyzeProjectAction(payload: {
       vulnerabilityCount: vulnSummary.totalVulnerabilities,
       criticalVulnerabilityCount: vulnSummary.criticalCount,
       monetizableOutputs,
+      analysisEngine: 'local',
+      deepseekEnhanced: false,
     };
 
     // Atomically persist to database with full fileTreeSummary & Transparency Receipt metadata
@@ -746,8 +806,8 @@ export async function createAndAnalyzeProjectAction(payload: {
       licenseSpdx: analysisResult.licenseSpdx,
       vulnerabilityCount: analysisResult.vulnerabilityCount,
       criticalVulnerabilityCount: analysisResult.criticalVulnerabilityCount,
-      analysisEngine: analysisResult.analysisEngine,
-      deepseekEnhanced: analysisResult.deepseekEnhanced,
+      analysisEngine: 'local',
+      deepseekEnhanced: false,
     };
 
     const project = await createProject({
@@ -766,14 +826,15 @@ export async function createAndAnalyzeProjectAction(payload: {
 
     return {
       success: true,
-      project,
+      project: stripWebhookSecret(project),
       analysis: analysisResult,
     };
-  } catch (err: any) {
-    console.error('Error in createAndAnalyzeProjectAction:', err);
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('cap');
+    console.error(`[createAndAnalyzeProjectAction] [${requestId}]`, err);
     return {
       success: false,
-      error: err?.message || 'Failed to analyze and save repository workspace.',
+      error: `Failed to analyze and save repository workspace. (ref: ${requestId})`,
       diagnostic: 'An unexpected error occurred while analyzing and saving the repository. Please retry.',
     };
   }
@@ -796,8 +857,10 @@ export async function getUserEntitlementsAction(): Promise<{
     }
     const entitlements = await getUserEntitlements(user.id);
     return { success: true, data: entitlements };
-  } catch (err: any) {
-    return { success: false, error: err?.message || 'Failed to load user entitlements.' };
+  } catch (err: unknown) {
+    const requestId = createActionRequestId('ent');
+    console.error(`[getUserEntitlementsAction] [${requestId}]`, err);
+    return { success: false, error: `Failed to load user entitlements. (ref: ${requestId})` };
   }
 }
 
@@ -892,13 +955,13 @@ export async function publishReleaseAction(payload: {
     );
 
     const release = await addReleaseDb(
-      payload.projectId,
+      project.id,
       payload.versionTag,
       payload.commitSummary || 'Routine updates',
       generatedNotes
     );
 
-    const subscribers = await getSubscribers(payload.projectId);
+    const subscribers = await getSubscribers(project.id);
     if (subscribers.length > 0) {
       const parsed = parseGitHubUrl(project.repo_url);
       const repoName = parsed ? `${parsed.owner}/${parsed.repo}` : 'Repository';
@@ -906,19 +969,21 @@ export async function publishReleaseAction(payload: {
       const escapeHtmlText = (s: string) =>
         s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-      for (const sub of subscribers) {
-        sendBroadcastEmail({
-          to: [sub.email],
-          subject: `🚀 [${repoName}] Release ${payload.versionTag} Published`,
-          html: `<div style="font-family: sans-serif; background: #0a0a0a; color: #fff; padding: 24px; border-radius: 12px;">
-            <h2 style="color: #06b6d4;">${escapeHtmlText(repoName)} ${escapeHtmlText(payload.versionTag)}</h2>
-            <div style="background: #171717; padding: 16px; border-radius: 8px; font-family: monospace; white-space: pre-wrap;">
-              ${escapeHtmlText(generatedNotes)}
-            </div>
-            <p style="margin-top: 16px;"><a href="${APP_ORIGIN}/p/${encodeURIComponent(project.slug)}" style="color: #6366f1;">View Showcase Changelog →</a></p>
-          </div>`,
-        }).catch((e: unknown) => console.error(`Failed to send email to subscriber [ID: ${sub.id}]:`, e));
-      }
+      await Promise.allSettled(
+        subscribers.map((sub) =>
+          sendBroadcastEmail({
+            to: [sub.email],
+            subject: `🚀 [${repoName}] Release ${payload.versionTag} Published`,
+            html: `<div style="font-family: sans-serif; background: #0a0a0a; color: #fff; padding: 24px; border-radius: 12px;">
+              <h2 style="color: #06b6d4;">${escapeHtmlText(repoName)} ${escapeHtmlText(payload.versionTag)}</h2>
+              <div style="background: #171717; padding: 16px; border-radius: 8px; font-family: monospace; white-space: pre-wrap;">
+                ${escapeHtmlText(generatedNotes)}
+              </div>
+              <p style="margin-top: 16px;"><a href="${APP_ORIGIN}/p/${encodeURIComponent(project.slug)}" style="color: #6366f1;">View Showcase Changelog →</a></p>
+            </div>`,
+          }).catch((e: unknown) => console.error(`Failed to send email to subscriber [ID: ${sub.id}]:`, e))
+        )
+      );
     }
 
     return { success: true, releaseId: release.id };
@@ -928,7 +993,7 @@ export async function publishReleaseAction(payload: {
   }
 }
 
-const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+const EMAIL_REGEX = /^[a-zA-Z0-9.!#$&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
 export async function addSubscriberAction(
   projectId: string,
@@ -957,19 +1022,14 @@ export async function addSubscriberAction(
       return { success: false, error: 'Target workspace not found.' };
     }
 
-    const now = Date.now();
-    const rateKey = cleanProjectId;
-    const entry = subscriberRateLimit.get(rateKey);
-    if (entry && entry.expires > now) {
-      if (entry.count >= 5) {
-        return { success: false, error: 'Too many subscription requests. Please try again in a moment.' };
-      }
-      entry.count++;
-    } else {
-      subscriberRateLimit.set(rateKey, { count: 1, expires: now + 60000 });
+    if (!await checkActionRateLimit('addSubscriberProj', cleanProjectId, 5, 60_000)) {
+      return { success: false, error: 'Too many subscription requests. Please try again in a moment.' };
     }
 
-    await addSubscriberDb(cleanProjectId, cleanEmail);
+    const added = await addSubscriberDb(cleanProjectId, cleanEmail);
+    if (!added) {
+      return { success: false, error: 'Unable to subscribe right now. Please try again later.' };
+    }
     return { success: true };
   } catch (err: unknown) {
     console.error('Error adding subscriber:', err);
@@ -1039,17 +1099,26 @@ export async function addProjectMemoryAction(payload: {
       return { success: false, error: 'Too many memory write requests. Please wait a moment.' };
     }
 
+    const parsedRepoKey = parseGitHubUrl(`https://github.com/${payload.repoKey.trim().replace(/^\/+|\/+$/g, '')}`);
+    if (!parsedRepoKey?.owner || !parsedRepoKey?.repo) {
+      return { success: false, error: 'repoKey must be in valid "owner/repo" format.' };
+    }
+
     // Scrub potential credentials before persisting to cloud memory
     const safeTopic = sanitizeSecrets(payload.topic.trim());
     const safeContent = sanitizeSecrets(payload.content.trim());
+    const safeCommitSha = payload.commitSha?.trim() ? sanitizeSecrets(payload.commitSha.trim()) : undefined;
+    const safeSourceAgent = typeof payload.sourceAgent === 'string' && payload.sourceAgent.trim()
+      ? sanitizeSecrets(payload.sourceAgent.trim().slice(0, 64))
+      : 'dashboard';
 
     const memory = await addProjectMemoryDb(user.id, {
-      repo_key: payload.repoKey.trim().toLowerCase(),
+      repo_key: `${parsedRepoKey.owner}/${parsedRepoKey.repo}`.toLowerCase(),
       topic: safeTopic,
       category: payload.category,
       content: safeContent,
-      commit_sha: payload.commitSha?.trim() || undefined,
-      source_agent: typeof payload.sourceAgent === 'string' ? payload.sourceAgent.slice(0, 64) : 'dashboard',
+      commit_sha: safeCommitSha,
+      source_agent: safeSourceAgent,
     });
 
     return { success: true, data: memory };

@@ -109,22 +109,7 @@ export async function proxy(request: NextRequest) {
     });
   }
 
-  // 2. Explicit Public Page & Webhook Bypasses
-  const isExplicitPublicRoute =
-    pathname === '/' ||
-    pathname === '/success' ||
-    pathname === '/api/webhooks/dodo' ||
-    pathname === '/api/webhook/github' ||
-    pathname === '/api/health' ||
-    pathname === '/api/keepalive' ||
-    pathname === '/api/analyze' ||
-    pathname === '/api/verify-license' ||
-    pathname.startsWith('/auth/') ||
-    pathname.startsWith('/p/') ||
-    pathname.startsWith('/for/') ||
-    pathname.endsWith('-generator');
-
-  // 3. CORS Preflight & Handling for API Routes
+  // 2. CORS Preflight & Handling for API Routes
   if (pathname.startsWith('/api')) {
     const allowed = isOriginAllowed(origin);
     const corsOrigin = allowed && origin ? origin : APP_ORIGIN;
@@ -138,7 +123,7 @@ export async function proxy(request: NextRequest) {
       const preflightHeaders = new Headers();
       preflightHeaders.set('Access-Control-Allow-Origin', corsOrigin);
       preflightHeaders.set('Vary', 'Origin');
-      preflightHeaders.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      preflightHeaders.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       preflightHeaders.set('Access-Control-Allow-Headers', allowedHeaders);
       preflightHeaders.set('Access-Control-Max-Age', '86400');
 
@@ -155,16 +140,21 @@ export async function proxy(request: NextRequest) {
       const authCheck = await verifyProtectedRouteSession(request, response);
       response = authCheck.response;
       if (!authCheck.authenticated) {
-        return NextResponse.json(
+        const unauthRes = NextResponse.json(
           { error: 'Unauthorized: Authentication required to access project resources.' },
           { status: 401 }
         );
+        unauthRes.headers.set('Access-Control-Allow-Origin', corsOrigin);
+        unauthRes.headers.set('Vary', 'Origin');
+        unauthRes.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        unauthRes.headers.set('Access-Control-Allow-Headers', allowedHeaders);
+        return unauthRes;
       }
     }
 
     response.headers.set('Access-Control-Allow-Origin', corsOrigin);
     response.headers.set('Vary', 'Origin');
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     response.headers.set('Access-Control-Allow-Headers', allowedHeaders);
     return response;
   }

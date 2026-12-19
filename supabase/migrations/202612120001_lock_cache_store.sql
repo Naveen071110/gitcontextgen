@@ -35,8 +35,11 @@ CREATE POLICY "Owners can view full project details"
   TO authenticated
   USING (auth.uid() = user_id);
 
-CREATE OR REPLACE VIEW public.public_projects AS
+DROP VIEW IF EXISTS public.public_projects;
+CREATE VIEW public.public_projects
+  WITH (security_invoker = true) AS
   SELECT id, repo_name, repo_url, slug, status, branding_color, audience_tone, created_at
   FROM public.projects;
 
-GRANT SELECT ON public.public_projects TO anon, authenticated;
+REVOKE ALL ON public.public_projects FROM anon, PUBLIC;
+GRANT SELECT ON public.public_projects TO authenticated;

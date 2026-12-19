@@ -19,10 +19,19 @@ export function isSupabaseConfigured(): boolean {
   }
   try {
     const parsed = new URL(supabaseUrl);
+    if (process.env.NODE_ENV === 'production') {
+      return parsed.protocol === 'https:';
+    }
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
+}
+
+function getFetchUrlString(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.toString();
+  return input.url || '';
 }
 
 export async function createClient() {
@@ -51,7 +60,7 @@ export async function createClient() {
       },
       global: {
         fetch: (url, options = {}) => {
-          if (typeof url === 'string' && url.includes('placeholder.supabase.co')) {
+          if (getFetchUrlString(url).includes('placeholder.supabase.co')) {
             return Promise.reject(new Error('Supabase not configured (placeholder URL)'));
           }
           return fetch(url, {

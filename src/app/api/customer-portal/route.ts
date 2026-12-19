@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import DodoPayments from 'dodopayments';
 
-import { isDodoApiKeyPlaceholder } from '@/lib/payments/dodo';
+import { isDodoApiKeyPlaceholder, resolveDodoEnvironment } from '@/lib/payments/dodo';
 import { createClient } from '@/lib/supabase/server';
 import { getUserSubscriptionDb } from '@/lib/db';
 import { isTestHarnessEnabled, paymentsEnabled } from '@/lib/env';
@@ -50,8 +50,14 @@ export async function POST(req: Request) {
       process.env.DODO_PAYMENTS_RETURN_URL || `${APP_ORIGIN}/dashboard/agency`;
     const isPlaceholder = isDodoApiKeyPlaceholder(apiKey);
 
-    // Development / Sandbox Mock Mode
+    // Development / Sandbox Mock Mode (strictly gated behind test harness)
     if (isPlaceholder) {
+      if (!isTestHarnessEnabled()) {
+        return NextResponse.json(
+          { error: 'Billing provider is not configured.', requestId },
+          { status: 503 }
+        );
+      }
       console.warn(
         '[Dodo Customer Portal] DODO_PAYMENTS_API_KEY is currently set to placeholder. Returning sandbox mock portal session.'
       );
@@ -67,7 +73,7 @@ export async function POST(req: Request) {
 
     const dodo = new DodoPayments({
       bearerToken: apiKey,
-      environment: (process.env.DODO_PAYMENTS_ENVIRONMENT as 'test_mode' | 'live_mode') || 'test_mode',
+      environment: resolveDodoEnvironment(),
     });
 
     const session = await dodo.customers.customerPortal.create(customerId, {

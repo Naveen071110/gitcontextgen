@@ -19,8 +19,15 @@ import { MemoryCategory, RepositoryAnalysisResult } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
+const MAX_RECALL_OUTPUT_CHARS = 32_000;
+const MAX_LIST_PROJECTS = 50;
 const VALID_CATEGORIES = new Set<MemoryCategory>(['architecture', 'bug_fix', 'convention', 'env_config']);
 const mcpRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const inFlightRepoFetches = new Map<string, Promise<RepositoryAnalysisResult>>();
+
+function sanitizeErrorLabel(raw: string): string {
+  return raw.replace(/[\r\n\t\x00-\x1f\x7f]/g, '').slice(0, 64);
+}
 
 const MCP_TOOLS = [
   {
@@ -113,64 +120,103 @@ const MCP_TOOLS = [
   },
 ];
 
-async function checkMcpRateLimit(userId: string): Promise<boolean> {
+async function checkRateBucket(bucketKey: string, maxRequests: number): Promise<boolean> {
   const redis = getUpstashRedis();
   if (redis) {
     try {
-      const key = `rl:mcp:${userId}`;
+      const key = `rl:${bucketKey}`;
       const count = await redis.incr(key);
       if (count === 1) {
         await redis.expire(key, 60);
       }
-      return count <= 30;
+      return count <= maxRequests;
     } catch {
       // Fallback to isolate limiter if Redis unavailable
     }
   }
 
   const now = Date.now();
-  const bucket = mcpRateBuckets.get(userId);
+  if (mcpRateBuckets.size > 2000) {
+    for (const [k, v] of mcpRateBuckets.entries()) {
+      if (now >= v.resetAt) mcpRateBuckets.delete(k);
+    }
+  }
+  const bucket = mcpRateBuckets.get(bucketKey);
   if (!bucket || now >= bucket.resetAt) {
-    mcpRateBuckets.set(userId, { count: 1, resetAt: now + 60_000 });
+    mcpRateBuckets.set(bucketKey, { count: 1, resetAt: now + 60_000 });
     return true;
   }
-  if (bucket.count >= 30) {
+  if (bucket.count >= maxRequests) {
     return false;
   }
   bucket.count += 1;
   return true;
 }
 
-async function authenticateMcpRequest(req: NextRequest): Promise<string | null> {
+async function checkMcpRateLimit(userId: string): Promise<boolean> {
+  return checkRateBucket(`mcp:${userId}`, 30);
+}
+
+function isAllowedCookieOrigin(req: NextRequest): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return false;
+  if (origin === APP_ORIGIN) return true;
+  if (process.env.NODE_ENV === 'development' && /^http:\/\/(localhost|127\.0\.0\.1)(?::\d+)?$/.test(origin)) {
+    return true;
+  }
+  return false;
+}
+
+async function authenticateMcpRequest(req: NextRequest): Promise<{ userId: string | null; authMethod: 'bearer' | 'cookie' | null }> {
   const authHeader = req.headers.get('authorization')?.trim() || '';
   if (authHeader.toLowerCase().startsWith('bearer ')) {
     const rawToken = authHeader.slice(7).trim();
     const resolved = await resolveUserByMcpTokenDb(rawToken);
     if (resolved?.userId) {
-      return resolved.userId;
+      return { userId: resolved.userId, authMethod: 'bearer' };
     }
-    return null;
+    return { userId: null, authMethod: null };
+  }
+
+  // Cookie-authenticated fallback must satisfy CSRF Origin + JSON Content-Type checks
+  const contentType = req.headers.get('content-type') || '';
+  if (!isAllowedCookieOrigin(req) || !contentType.toLowerCase().includes('application/json')) {
+    return { userId: null, authMethod: null };
   }
 
   try {
     const supabase = await createClient();
     const { data: { user }, error } = await supabase.auth.getUser();
     if (!error && user?.id) {
-      return user.id;
+      return { userId: user.id, authMethod: 'cookie' };
     }
   } catch {
     // Unauthenticated
   }
-  return null;
+  return { userId: null, authMethod: null };
 }
 
 function normalizeRepoKey(input?: string): string | null {
   if (!input || typeof input !== 'string') return null;
   const trimmed = input.trim();
   if (!trimmed || trimmed.length > 200) return null;
-  const urlCandidate = trimmed.startsWith('http://') || trimmed.startsWith('https://')
-    ? trimmed
-    : `https://github.com/${trimmed.replace(/^\/+|\/+$/g, '')}`;
+  let urlCandidate: string;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsedUrl = new URL(trimmed);
+      if (parsedUrl.hostname.toLowerCase() !== 'github.com' && parsedUrl.hostname.toLowerCase() !== 'www.github.com') {
+        return null;
+      }
+      urlCandidate = trimmed;
+    } catch {
+      return null;
+    }
+  } else {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\.git)?$/.test(trimmed)) {
+      return null;
+    }
+    urlCandidate = `https://github.com/${trimmed.replace(/^\/+|\/+$/g, '')}`;
+  }
   const parsed = parseGitHubUrl(urlCandidate);
   if (!parsed?.owner || !parsed?.repo) return null;
   return `${parsed.owner}/${parsed.repo}`.toLowerCase();
@@ -223,6 +269,15 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  // Pre-auth IP rate limit protects JSON parsing and Bearer token DB lookups
+  const clientIp =
+    req.headers.get('cf-connecting-ip') ||
+    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown';
+  if (!await checkRateBucket(`mcp_ip:${clientIp}`, 60)) {
+    return jsonRpcError(null, -32029, 'Too many requests. Please wait a minute.', 429);
+  }
+
   let body: any;
   try {
     body = await req.json();
@@ -235,12 +290,12 @@ export async function POST(req: NextRequest) {
       ? body.id
       : null;
 
-  const userId = await authenticateMcpRequest(req);
+  const { userId } = await authenticateMcpRequest(req);
   if (!userId) {
     return jsonRpcError(
       rpcId,
       -32001,
-      'Unauthorized: Provide a valid "Authorization: Bearer gcg_mcp_<token>" header or signed-in session.',
+      'Unauthorized: Provide a valid "Authorization: Bearer gcg_mcp_<token>" header or same-origin signed-in session.',
       401
     );
   }
@@ -280,7 +335,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (method !== 'tools/call') {
-    return jsonRpcError(rpcId, -32601, `Method not found: ${method}`, 404);
+    return jsonRpcError(rpcId, -32601, `Method not found: ${sanitizeErrorLabel(method)}`, 404);
   }
 
   const toolName = typeof params.name === 'string' ? params.name : '';
@@ -289,7 +344,7 @@ export async function POST(req: NextRequest) {
   try {
     if (toolName === 'gitcontextgen_list_projects') {
       const projects = await getUserProjects(userId, { useAdmin: true });
-      const items = projects.map((p) => {
+      const items = projects.slice(0, MAX_LIST_PROJECTS).map((p) => {
         const parsed = p.repo_url ? parseGitHubUrl(p.repo_url) : null;
         return {
           id: p.id,
@@ -307,7 +362,7 @@ export async function POST(req: NextRequest) {
             type: 'text',
             text:
               items.length > 0
-                ? JSON.stringify({ count: items.length, projects: items }, null, 2)
+                ? JSON.stringify({ count: items.length, total: projects.length, truncated: projects.length > MAX_LIST_PROJECTS, projects: items }, null, 2)
                 : 'No repositories saved yet. Analyze a GitHub repository in GitContextGen or pass repo_key ("owner/repo") directly to gitcontextgen_get_context.',
           },
         ],
@@ -356,37 +411,54 @@ export async function POST(req: NextRequest) {
       }
 
       if (!analysisResult && parsedResolved?.owner && parsedResolved?.repo) {
-        const repoInfo = await fetchGitHubRepoDetails(parsedResolved.owner, parsedResolved.repo);
-        const monetizableOutputs = analyzeCodebase({
-          repoName: parsedResolved.repo,
-          owner: parsedResolved.owner,
-          repo: parsedResolved.repo,
-          defaultBranch: repoInfo.defaultBranch,
-          fileTreeSummary: repoInfo.fileTreeSummary,
-          readmeContent: repoInfo.readmeContent,
-          manifestContent: repoInfo.manifestContent,
-          parsedDependencies: repoInfo.parsedDependencies,
-          recentCommits: repoInfo.recentCommits,
-        });
-        analysisResult = {
-          repoUrl: `https://github.com/${repoInfo.owner}/${repoInfo.repo}`,
-          owner: repoInfo.owner,
-          repo: repoInfo.repo,
-          defaultBranch: repoInfo.defaultBranch,
-          fileTreeSummary: repoInfo.fileTreeSummary,
-          readmeContent: repoInfo.readmeContent,
-          contextMarkdown: monetizableOutputs.onboarding.claudeMd,
-          mermaidArchitecture: monetizableOutputs.architecture.mermaidGraph,
-          analyzedAt: new Date().toISOString(),
-          commitSha: repoInfo.recentCommits?.[0]?.sha,
-          totalFiles: repoInfo.totalFiles,
-          skippedFilesCount: repoInfo.skippedFilesCount,
-          sanitizedSecretsCount: repoInfo.sanitizedSecretsCount,
-          sanitizedSecretTypes: repoInfo.sanitizedSecretTypes,
-          licenseSpdx: repoInfo.licenseSpdx || undefined,
-          monetizableOutputs,
-        };
-        await saveL2CachedAnalysis(parsedResolved.owner, parsedResolved.repo, analysisResult).catch(() => {});
+        if (!await checkRateBucket(`mcp_gh:${userId}`, 10)) {
+          return jsonRpcResult(rpcId, {
+            isError: true,
+            content: [{ type: 'text', text: 'Uncached repository analysis rate limit reached (max 10/minute). Please retry shortly.' }],
+          });
+        }
+
+        const flightKey = `${parsedResolved.owner}/${parsedResolved.repo}`.toLowerCase();
+        let pending = inFlightRepoFetches.get(flightKey);
+        if (!pending) {
+          pending = (async () => {
+            const repoInfo = await fetchGitHubRepoDetails(parsedResolved.owner, parsedResolved.repo);
+            const monetizableOutputs = analyzeCodebase({
+              repoName: parsedResolved.repo,
+              owner: parsedResolved.owner,
+              repo: parsedResolved.repo,
+              defaultBranch: repoInfo.defaultBranch,
+              fileTreeSummary: repoInfo.fileTreeSummary,
+              readmeContent: repoInfo.readmeContent,
+              manifestContent: repoInfo.manifestContent,
+              parsedDependencies: repoInfo.parsedDependencies,
+              recentCommits: repoInfo.recentCommits,
+            });
+            const computed: RepositoryAnalysisResult = {
+              repoUrl: `https://github.com/${repoInfo.owner}/${repoInfo.repo}`,
+              owner: repoInfo.owner,
+              repo: repoInfo.repo,
+              defaultBranch: repoInfo.defaultBranch,
+              fileTreeSummary: repoInfo.fileTreeSummary,
+              readmeContent: repoInfo.readmeContent,
+              contextMarkdown: monetizableOutputs.onboarding.claudeMd,
+              mermaidArchitecture: monetizableOutputs.architecture.mermaidGraph,
+              analyzedAt: new Date().toISOString(),
+              commitSha: repoInfo.recentCommits?.[0]?.sha,
+              totalFiles: repoInfo.totalFiles,
+              skippedFilesCount: repoInfo.skippedFilesCount,
+              sanitizedSecretsCount: repoInfo.sanitizedSecretsCount,
+              sanitizedSecretTypes: repoInfo.sanitizedSecretTypes,
+              licenseSpdx: repoInfo.licenseSpdx || undefined,
+              monetizableOutputs,
+            };
+            await saveL2CachedAnalysis(parsedResolved.owner, parsedResolved.repo, computed).catch(() => {});
+            return computed;
+          })();
+          inFlightRepoFetches.set(flightKey, pending);
+          pending.finally(() => inFlightRepoFetches.delete(flightKey));
+        }
+        analysisResult = await pending;
       }
 
       const memories = await getProjectMemoriesDb(userId, resolvedKey, { useAdmin: true, limit: 25 });
@@ -404,11 +476,23 @@ export async function POST(req: NextRequest) {
     }
 
     if (toolName === 'gitcontextgen_recall') {
-      const normalizedKey =
-        typeof args.repo_key === 'string' && args.repo_key.trim()
-          ? normalizeRepoKey(args.repo_key) || undefined
-          : undefined;
-      const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+      let normalizedKey: string | undefined;
+      if (typeof args.repo_key === 'string' && args.repo_key.trim()) {
+        const parsedKey = normalizeRepoKey(args.repo_key);
+        if (!parsedKey) {
+          return jsonRpcResult(rpcId, {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'Invalid repo_key filter. Provide "owner/repo" or a valid https://github.com/owner/repo URL.',
+              },
+            ],
+          });
+        }
+        normalizedKey = parsedKey;
+      }
+      const query = typeof args.query === 'string' ? args.query.trim().toLowerCase().slice(0, 200) : '';
       const category =
         typeof args.category === 'string' && VALID_CATEGORIES.has(args.category as MemoryCategory)
           ? (args.category as MemoryCategory)
@@ -435,23 +519,26 @@ export async function POST(req: NextRequest) {
         })
         .slice(0, limit);
 
+      let outputText =
+        filtered.length > 0
+          ? filtered
+              .map((m) => {
+                const safeTopic = sanitizeSecrets(m.topic);
+                const safeContent = sanitizeSecrets(m.content);
+                const safeSha = m.commit_sha ? sanitizeSecrets(m.commit_sha) : '';
+                return `[${m.category}] (${m.repo_key}) ${safeTopic}\n${safeContent}${
+                  safeSha ? `\ncommit: ${safeSha}` : ''
+                }`;
+              })
+              .join('\n\n---\n\n')
+          : 'No matching project memories found.';
+
+      if (outputText.length > MAX_RECALL_OUTPUT_CHARS) {
+        outputText = `${outputText.slice(0, MAX_RECALL_OUTPUT_CHARS)}\n\n... [truncated to stay within response limit; narrow query or lower limit]`;
+      }
+
       return jsonRpcResult(rpcId, {
-        content: [
-          {
-            type: 'text',
-            text:
-              filtered.length > 0
-                ? filtered
-                    .map(
-                      (m) =>
-                        `[${m.category}] (${m.repo_key}) ${m.topic}\n${m.content}${
-                          m.commit_sha ? `\ncommit: ${m.commit_sha}` : ''
-                        }`
-                    )
-                    .join('\n\n---\n\n')
-                : 'No matching project memories found.',
-          },
-        ],
+        content: [{ type: 'text', text: outputText }],
       });
     }
 
@@ -480,11 +567,11 @@ export async function POST(req: NextRequest) {
       const safeContent = sanitizeSecrets(rawContent);
       const commitSha =
         typeof args.commit_sha === 'string' && args.commit_sha.trim()
-          ? args.commit_sha.trim().slice(0, 64)
+          ? sanitizeSecrets(args.commit_sha.trim().slice(0, 64))
           : undefined;
       const sourceAgent =
         typeof args.source_agent === 'string' && args.source_agent.trim()
-          ? args.source_agent.trim().slice(0, 64)
+          ? sanitizeSecrets(args.source_agent.trim().slice(0, 64))
           : 'mcp-remote';
 
       const saved = await addProjectMemoryDb(
@@ -510,7 +597,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return jsonRpcError(rpcId, -32601, `Unknown tool: ${toolName}`, 404);
+    return jsonRpcError(rpcId, -32601, `Unknown tool: ${sanitizeErrorLabel(toolName)}`, 404);
   } catch (err: any) {
     console.error('[MCP Endpoint] Tool execution error:', err?.message || err);
     return jsonRpcResult(rpcId, {

@@ -53,7 +53,7 @@ export default function QuickSetupSection() {
         {/* Feature Checkmarks */}
         <div className="w-full flex flex-wrap items-center justify-center gap-8 text-xs sm:text-sm font-mono text-white/80 mb-12 text-center">
           <span className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Native MCP Server Protocol (`stdio`)
+            <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Native MCP Server Protocol (stdio)
           </span>
           <span className="flex items-center gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Zero Lock-in (Plain Markdown Files)
@@ -62,7 +62,7 @@ export default function QuickSetupSection() {
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Works with Claude Code, Cursor & Windsurf
           </span>
           <span className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> 100% In-Memory Code Security
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Free Local Mode &amp; Secret-Scrubbed Web Cache
           </span>
         </div>
 

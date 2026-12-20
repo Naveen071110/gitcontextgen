@@ -17,8 +17,8 @@ export default function CompatibilityGridSection() {
     },
     {
       name: 'Cursor IDE Agent',
-      format: '.cursorrules',
-      description: 'Strict prompt configuration enforcing project boundaries & framework rules.',
+      format: '.cursor/rules/*.mdc',
+      description: 'Modern .mdc rule format with alwaysApply: true YAML frontmatter (plus legacy .cursorrules fallback).',
       link: '/cursor-rules-generator',
     },
     {
@@ -35,8 +35,8 @@ export default function CompatibilityGridSection() {
     },
     {
       name: 'Windsurf IDE',
-      format: 'windsurf.json',
-      description: 'JSON context specification detailing indexing rules and prompt parameters.',
+      format: '.windsurfrules / Markdown',
+      description: 'Markdown context rules detailing directory structure, commands, and coding boundaries.',
       link: '/agents-md-generator',
     },
     {

@@ -9,7 +9,7 @@ const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
   title: 'CLAUDE.md Generator | Instant Codebase Context for Claude & Claude Code',
-  description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code write accurate code with zero hallucinations.',
+  description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code follow your real project conventions.',
   keywords: [
     'CLAUDE.md generator',
     'Claude code rules',
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     title: 'CLAUDE.md Generator | Instant Codebase Context for Claude & Claude Code',
-    description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code write accurate code with zero hallucinations.',
+    description: 'Generate formatted CLAUDE.md files from any public GitHub repository so Claude & Claude Code follow your real project conventions.',
     url: `${baseUrl}/claude-md-generator`,
     siteName: 'GitContextGen',
     type: 'website',
@@ -72,7 +72,7 @@ export default function ClaudeMdGeneratorPage() {
         </h1>
 
         <p className="text-white/60 text-base sm:text-lg max-w-2xl mb-10 leading-relaxed font-sans">
-          Give Claude Code and web assistants an exact blueprint of your file tree, build scripts, and coding conventions so it never breaks your project.
+          Give Claude Code and web assistants a structured blueprint of your file tree, manifests, and coding conventions to reduce mistakes and guesswork.
         </p>
 
         <div className="w-full p-8 rounded-2xl bg-white/[0.02] border border-white/10 text-left space-y-6 mb-12 shadow-2xl">

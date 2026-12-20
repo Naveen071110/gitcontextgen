@@ -48,7 +48,7 @@ export function buildUniversalLlmPrimer(
     `- **Archetype**: ${archetype}`,
     `- **Primary Stack**: ${framework}`,
     result.licenseSpdx ? `- **License**: ${result.licenseSpdx}` : '',
-    commands.length > 0 ? `- **Verified Commands**: ${commands.map((c) => `\`${c}\``).join(' | ')}` : '',
+    commands.length > 0 ? `- **Suggested Commands (verify in repo manifests)**: ${commands.map((c) => `\`${c}\``).join(' | ')}` : '',
     ``,
     `## Architectural Invariants`,
     ...(redLines.length > 0

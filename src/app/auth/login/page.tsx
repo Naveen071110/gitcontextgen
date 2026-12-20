@@ -83,7 +83,7 @@ export default function LoginPage() {
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Leverages your GitHub quota for unlimited audits</span>
+              <span>Minimal read:user OAuth scope — no repo write access</span>
             </div>
             <div className="flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />

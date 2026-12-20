@@ -27,7 +27,7 @@ const personas = [
     ],
     solution:
       'Generate verified context files for every client repo in seconds. New team members and AI agents instantly understand architecture, commands, and boundaries — cutting onboarding from days to minutes.',
-    metric: '80% less non-billable context time',
+    metric: 'Less repetitive onboarding overhead',
   },
   {
     icon: User,
@@ -43,7 +43,7 @@ const personas = [
     ],
     solution:
       'Paste your repo URL, get a production-grade specification instantly. Your AI assistant writes correct code on the first try — no more debugging hallucinated imports or deprecated APIs.',
-    metric: 'First-try correct code generation',
+    metric: 'More consistent code generation',
   },
   {
     icon: Code2,
@@ -155,7 +155,7 @@ export default function WhoItsForSection() {
             Try It Free — Paste Your Repo
             <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
           </a>
-          <p className="text-xs text-white/30 font-mono">No signup required. Results in under 30 seconds.</p>
+          <p className="text-xs text-white/30 font-mono">No signup required for public repos. Typically under 30 seconds.</p>
         </motion.div>
       </div>
     </section>

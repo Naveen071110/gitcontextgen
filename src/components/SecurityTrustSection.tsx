@@ -10,12 +10,12 @@ export default function SecurityTrustSection() {
     {
       icon: <EyeOff className="w-5 h-5 text-cyan-400" />,
       title: '12-Hour Sanitized Cache & Explicit Saves',
-      description: 'Redacted analysis summaries cache for 12 hours (`cache_store`). Account workspaces are saved only when you click Save, and are never used to train models.',
+      description: 'Redacted analysis summaries cache for 12 hours (cache_store). Account workspaces are saved only when you click Save, and are never used to train models.',
     },
     {
       icon: <ShieldCheck className="w-5 h-5 text-indigo-400" />,
       title: 'Secret & .env Sanitization',
-      description: 'Automated regex scanning strips 12+ classes of API keys, tokens, private keys, and `.env` assignments before AI synthesis or persistence.',
+      description: 'Best-effort regex scanning applies 16 redaction rules covering API keys, tokens, private keys, and .env assignments before AI synthesis or caching.',
     },
     {
       icon: <AlertTriangle className="w-5 h-5 text-amber-400" />,
@@ -30,7 +30,7 @@ export default function SecurityTrustSection() {
     {
       icon: <FileText className="w-5 h-5 text-teal-400" />,
       title: 'Read-Only Public GitHub Access',
-      description: 'OAuth sign-in requests minimal `read:user` identity only. Export generated rules or write them locally via CLI so you stay in full control.',
+      description: 'OAuth sign-in requests minimal read:user identity only. Export generated rules or write them locally via CLI so you stay in full control.',
     },
   ];
 
@@ -46,8 +46,8 @@ export default function SecurityTrustSection() {
             </div>
           </div>
           <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight mb-6 text-white leading-tight text-center">
-            Your Codebase Remains{' '}
-            <span className="font-serif italic font-normal text-white/80">Private & Secure.</span>
+            Transparent, Read-Only &amp;{' '}
+            <span className="font-serif italic font-normal text-white/80">Secret-Scrubbed.</span>
           </h2>
           <p className="text-white/60 text-base sm:text-lg leading-relaxed text-center">
             Built from the ground up for strict privacy, read-only repository analysis, Google OSV.dev vulnerability detection, and zero lock-in.
@@ -73,7 +73,7 @@ export default function SecurityTrustSection() {
               </p>
 
               <div className="pt-2 text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Verified Security Protocol
+                <CheckCircle2 className="w-3.5 h-3.5" /> Built-in Guardrail
               </div>
             </div>
           ))}

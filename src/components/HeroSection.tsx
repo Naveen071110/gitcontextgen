@@ -397,7 +397,7 @@ export default function HeroSection() {
 
         {/* Subtitle Statement */}
         <p className="text-sm md:text-base text-zinc-400 font-normal max-w-2xl mx-auto mt-4 leading-relaxed text-center w-full">
-          Instantly generate verified <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">CLAUDE.md</code>, <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">.cursor/rules</code>, and <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">AGENTS.md</code> context files. Stop agent amnesia with local-first SQLite memory (<code className="text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/60 text-xs">.gitcontextgen/memory.db</code>), sub-millisecond MCP tool lookups, and executive Excel exports.
+          Generate structured <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">CLAUDE.md</code>, <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">.cursor/rules</code>, and <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">AGENTS.md</code> context files from public GitHub repos. Keep architectural decisions in free local SQLite memory (<code className="text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/60 text-xs">.gitcontextgen/memory.db</code>) with local MCP lookups and Excel exports.
         </p>
 
         {/* PLG Sandbox Input CTA with standardized mt-10 gap */}
@@ -471,15 +471,15 @@ export default function HeroSection() {
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full max-w-3xl">
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>&lt; 5s Repo Scans</span>
+              <span>Public Repo Scans (Up to 45s)</span>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 text-cyan-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <Brain className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="font-semibold">Persistent Agent Memory (&lt; 1ms)</span>
+              <span className="font-semibold">Local SQLite MCP Memory (Free)</span>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>12+ Class Secret Scrubbing</span>
+              <span>16 Regex Secret-Scrubbing Rules</span>
             </div>
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
               <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
@@ -635,7 +635,7 @@ export default function HeroSection() {
           </div>
         </div>
 
-        {/* $299 Done-For-You (DFY) Integration Service Callout */}
+        {/* $299 Done-For-You (DFY) Integration Service Preview (Coming Soon) */}
         <div className="mt-6 w-full max-w-2xl px-4 py-3 rounded-xl bg-zinc-950/50 hover:bg-zinc-900/40 border border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-left transition shadow-lg">
           <div className="flex items-center gap-3">
             <div className="w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-700/60 flex items-center justify-center text-zinc-300 shrink-0">
@@ -643,18 +643,18 @@ export default function HeroSection() {
             </div>
             <div>
               <p className="text-xs text-zinc-200 font-medium">
-                Busy agency team? Skip manual configuration.
+                Need guided team onboarding after beta?
               </p>
               <p className="text-[11px] text-zinc-400 font-mono">
-                Book our premium <span className="text-zinc-200 font-bold">$299 Done-For-You (DFY) Team Onboarding Pack</span>.
+                Planned <span className="text-zinc-200 font-bold">$299 Done-For-You Onboarding Pack</span> — billing opens post-MVP.
               </p>
             </div>
           </div>
           <Link
             href="/pricing#dfy-setup"
-            className="px-3.5 py-1.5 min-h-[36px] flex items-center rounded-lg bg-zinc-100 text-black text-xs font-bold font-mono hover:bg-white transition whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
+            className="px-3.5 py-1.5 min-h-[36px] flex items-center rounded-lg bg-zinc-800 text-zinc-200 border border-zinc-700 text-xs font-bold font-mono hover:bg-zinc-700 transition whitespace-nowrap shrink-0 cursor-pointer touch-manipulation"
           >
-            Get DFY Setup →
+            View Roadmap →
           </Link>
         </div>
       </div>

@@ -41,7 +41,7 @@ export default function AgentMemoryFeature() {
             <span className="font-serif italic font-normal text-cyan-300">Solved.</span>
           </h2>
           <p className="text-zinc-400 text-sm sm:text-base leading-relaxed text-center max-w-2xl mx-auto">
-            AI coding agents (Claude Code, Cursor Composer, Windsurf) operate with zero cross-session memory—burning tens of thousands of tokens re-grepping your repo and colliding on parallel edits. GitContextGen adds an on-device, sub-millisecond SQLite brain and atomic PID write-locking.
+            AI coding agents (Claude Code, Cursor Composer, Windsurf) start each chat with a blank slate—burning tokens re-reading your repo and forgetting past decisions. GitContextGen adds a local SQLite memory store (<code className="text-cyan-300 font-mono">.gitcontextgen/memory.db</code>) over free stdio MCP, plus optional cloud memory in the web workspace.
           </p>
         </div>
 
@@ -115,7 +115,7 @@ export default function AgentMemoryFeature() {
                 Persistent Local Memory Brain
               </h3>
               <p className="text-xs sm:text-sm text-zinc-400 font-sans leading-relaxed">
-                Powered by a zero-cost local SQLite engine (<code className="text-cyan-300 font-mono">.gitcontextgen/memory.db</code>) with sub-millisecond MCP tool lookups and atomic PID locking.
+                Powered by a free local SQLite engine (<code className="text-cyan-300 font-mono">.gitcontextgen/memory.db</code>) with fast local MCP tool lookups and PID file locking. Optional remote access uses <code className="text-cyan-300 font-mono">/api/mcp</code> and Supabase.
               </p>
             </div>
 
@@ -135,7 +135,7 @@ export default function AgentMemoryFeature() {
               </li>
               <li className="flex items-start gap-2.5 text-cyan-200/90">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <span><strong>$0 Egress &amp; 100% Privacy:</strong> Runs locally over stdio transport—no cloud databases, zero data leakage.</span>
+                <span><strong>Local Stdio Mode (Free):</strong> Local MCP commands run on your machine without cloud calls; optional web/HTTP MCP uses Supabase.</span>
               </li>
               <li className="flex items-start gap-2.5 text-cyan-200/90">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -165,7 +165,7 @@ export default function AgentMemoryFeature() {
                 </h4>
               </div>
               <p className="text-xs text-zinc-400">
-                Inspect how GitContextGen delivers zero-latency memory to Claude Code, Cursor, and Windsurf via stdio JSON-RPC 2.0.
+                Inspect an illustrative example of how GitContextGen serves project memory to Claude Code, Cursor, and Windsurf via stdio JSON-RPC 2.0.
               </p>
             </div>
 
@@ -238,7 +238,7 @@ export default function AgentMemoryFeature() {
 
                     <div className="p-3.5 sm:p-4 rounded-xl bg-black border border-cyan-900/40 font-mono text-xs text-zinc-300 space-y-2">
                       <div className="text-zinc-500 text-[11px] pb-1 border-b border-zinc-900 flex justify-between">
-                        <span>{'// SUB-MILLISECOND SQLITE RETURN'}</span>
+                        <span>{'// FAST LOCAL SQLITE RETURN (EXAMPLE)'}</span>
                         <span className="text-emerald-400 font-bold">Indexed Local SQLite</span>
                       </div>
                       <pre className="text-emerald-300 overflow-x-auto text-[11px] leading-[1.6] px-1 sm:px-0">
@@ -255,7 +255,7 @@ export default function AgentMemoryFeature() {
                   <div className="p-3 rounded-lg bg-zinc-900/60 border border-zinc-800 text-xs text-zinc-400 flex items-center justify-between font-mono">
                     <span className="flex items-center gap-2">
                       <Zap className="w-4 h-4 text-amber-400" />
-                      <span>Result: 0 tokens burned re-reading files. Precise architecture enforcement guaranteed.</span>
+                      <span>Result: Smaller focused recalls reduce repeated file reads. (Illustrative example.)</span>
                     </span>
                     <span className="text-cyan-400 font-bold hidden sm:inline">$0 Cloud Cost</span>
                   </div>
@@ -281,9 +281,10 @@ export default function AgentMemoryFeature() {
 {`{
   "name": "gitcontextgen_remember",
   "arguments": {
-    "content": "Migrated from Axios to native Fetch with retry backoff in src/lib/api.ts",
-    "memory_type": "decision",
-    "tags": ["refactor", "network", "api"]
+    "path": ".",
+    "topic": "HTTP client retry convention",
+    "category": "architecture",
+    "content": "Migrated from Axios to native Fetch with retry backoff in src/lib/api.ts"
   }
 }`}
                       </pre>
@@ -310,7 +311,7 @@ export default function AgentMemoryFeature() {
                       <Brain className="w-4 h-4 text-cyan-400" />
                       <span>Future agents and teammate sessions instantly inherit this decision without prompt bloat.</span>
                     </span>
-                    <span className="text-emerald-400 font-bold hidden sm:inline">100% Offline</span>
+                    <span className="text-emerald-400 font-bold hidden sm:inline">Local Stdio Mode</span>
                   </div>
                 </motion.div>
               )}
@@ -355,12 +356,12 @@ CREATE INDEX IF NOT EXISTS idx_repo_topic ON agent_memories(repo_id, topic);`}
                       <span>Average database size is &lt; 250KB for entire 50k-line projects.</span>
                     </div>
                     <div className="p-3 rounded-lg bg-black border border-zinc-900">
-                      <span className="text-cyan-400 font-bold block mb-1">Git Versioned Option</span>
-                      <span>Commit memory.db to share memory across the entire development team.</span>
+                      <span className="text-cyan-400 font-bold block mb-1">Keep Local by Default</span>
+                      <span>Review &amp; scrub contents before ever sharing or committing memory files.</span>
                     </div>
                     <div className="p-3 rounded-lg bg-black border border-zinc-900">
-                      <span className="text-emerald-400 font-bold block mb-1">Sub-Millisecond Read</span>
-                      <span>SQLite B-Tree indexes return tag queries in under 1 millisecond.</span>
+                      <span className="text-emerald-400 font-bold block mb-1">Indexed Local Reads</span>
+                      <span>SQLite B-Tree indexes recall matching repo memories quickly on disk.</span>
                     </div>
                   </div>
                 </motion.div>

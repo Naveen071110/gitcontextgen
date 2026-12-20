@@ -47,7 +47,7 @@ export default function McpParadigmSection() {
             {/* Pain Point Metrics */}
             <div className="space-y-3 pt-4 border-t border-white/5 font-mono text-xs text-white/70">
               <div className="flex items-center gap-2 text-red-300">
-                <span className="text-red-400 font-bold">✕</span> Burns 2,500+ tokens on every single chat message
+                <span className="text-red-400 font-bold">✕</span> Repeats large rule files on every chat message
               </div>
               <div className="flex items-center gap-2 text-red-300">
                 <span className="text-red-400 font-bold">✕</span> Context drift occurs whenever code changes
@@ -60,8 +60,8 @@ export default function McpParadigmSection() {
             {/* Visual Token Meter (Heavy) */}
             <div className="p-4 rounded-2xl bg-black/60 border border-red-500/20 font-mono text-xs space-y-2">
               <div className="flex justify-between text-[11px] text-white/60">
-                <span>Context Window Utilization:</span>
-                <span className="text-red-400 font-bold">78% Burned</span>
+                <span>Illustrative Context Overhead:</span>
+                <span className="text-red-400 font-bold">High (Static Dump)</span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
                 <div className="w-[78%] h-full bg-gradient-to-r from-red-500 to-amber-500 rounded-full" />
@@ -89,23 +89,23 @@ export default function McpParadigmSection() {
             <div className="space-y-3 pt-4 border-t border-cyan-500/20 font-mono text-xs text-white/90">
               <div className="flex items-center gap-2 text-cyan-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>90% Token Reduction:</strong> ~120 tokens per focused query</span>
+                <span><strong>Targeted Context Pulls:</strong> Smaller focused tool responses</span>
               </div>
               <div className="flex items-center gap-2 text-cyan-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Zero-Drift Realtime Sync:</strong> Reads live repo manifests</span>
+                <span><strong>Fresh Local Reads:</strong> Reads current repo manifests on demand</span>
               </div>
               <div className="flex items-center gap-2 text-cyan-300">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Sub-Second Local stdio:</strong> Zero round-trip cloud latency</span>
+                <span><strong>Local stdio Transport:</strong> Free locally without cloud round-trips</span>
               </div>
             </div>
 
             {/* Visual Token Meter (Ultra-Light) */}
             <div className="p-4 rounded-2xl bg-black/80 border border-cyan-500/30 font-mono text-xs space-y-2">
               <div className="flex justify-between text-[11px] text-white/60">
-                <span>Context Window Utilization:</span>
-                <span className="text-emerald-400 font-bold">~8% Used (92% Free for Code)</span>
+                <span>Illustrative Context Overhead:</span>
+                <span className="text-emerald-400 font-bold">Low (On-Demand Pull)</span>
               </div>
               <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
                 <div className="w-[8%] h-full bg-gradient-to-r from-emerald-400 to-cyan-400 rounded-full" />

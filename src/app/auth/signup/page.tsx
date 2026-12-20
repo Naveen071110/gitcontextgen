@@ -83,7 +83,7 @@ export default function SignupPage() {
             </div>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>Personal 5,000 requests/hr GitHub quota unlocked</span>
+              <span>Minimal read:user OAuth scope — no repo write access</span>
             </div>
             <div className="flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />

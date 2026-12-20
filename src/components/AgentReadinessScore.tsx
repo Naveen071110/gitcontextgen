@@ -131,7 +131,7 @@ export default function AgentReadinessScore({
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3 text-emerald-400" /> 0 CVEs (OSV.dev Clean)
+                    <Lock className="w-3 h-3 text-emerald-400" /> 0 Known CVEs in Manifest
                   </>
                 )}
               </span>

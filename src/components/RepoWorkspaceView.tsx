@@ -2315,7 +2315,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     </span>
                   </div>
                   <div className="pt-1 text-[10px] text-[#8b949e] leading-snug">
-                    <span className="text-[#3fb950] font-bold">✓ 7 Secret Classes Audited:</span> Stripe, AWS, PATs, AI keys, SSH certs, and .env secrets redacted via regex heuristics.
+                    <span className="text-[#3fb950] font-bold">✓ 16 Regex Redaction Rules:</span> Stripe, AWS, PATs, AI keys, SSH certs, and .env secrets redacted via best-effort regex rules.
                   </div>
                   <button
                     onClick={() => setIsReceiptOpen(!isReceiptOpen)}
@@ -2511,7 +2511,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Redaction Classes:</span>
-                          <span className="text-[#79c0ff]">12+ Patterns (Stripe, AWS, PATs, AI, Google, JWT, Resend, Slack, PEM, SSH, .env)</span>
+                          <span className="text-[#79c0ff]">16 Regex Rules (Stripe, AWS, PATs, AI, Google, JWT, Resend, Slack, Dodo, PEM, SSH, .env)</span>
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Redaction Count:</span>
@@ -4426,7 +4426,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <strong>Local Station Security:</strong> The Model Context Protocol (MCP) memory database operates locally on your machine via <code className="text-purple-300 font-mono">mcp-server/src/index.ts</code>.
                     </p>
                     <p className="text-[11px] text-[#8b949e]">
-                      Past bug resolutions, architectural decisions, and agent notes are stored on your local disk with sub-millisecond retrieval (<code className="text-zinc-300">0.32ms</code>). They are not transmitted to or stored on remote web servers.
+                      Past bug resolutions, architectural decisions, and agent notes stay on your local disk in <code className="text-zinc-300">.gitcontextgen/memory.db</code> when using local stdio MCP. Optional cloud memories saved in the web dashboard or <code className="text-zinc-300">/api/mcp</code> are stored in your Supabase account.
                     </p>
                   </div>
                   <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 leading-relaxed">

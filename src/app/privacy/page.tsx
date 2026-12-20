@@ -60,18 +60,17 @@ export default function PrivacyPage() {
               <Lock className="w-4 h-4 text-amber-400" /> 2. Automated Secret Scrubbing
             </h2>
             <p>
-              Prior to passing structural signatures or code manifests through deterministic parsers or AI synthesis, our AST scanner applies regex redaction filters targeting 12+ classes of high-entropy credentials:
+              Prior to passing structural signatures or code manifests through deterministic parsers or AI synthesis, our web sanitizer applies 16 best-effort regex redaction rules (and the local CLI/MCP sanitizer applies 16 rules including bare database connection URIs and Bearer headers):
             </p>
             <ul className="list-disc pl-6 space-y-1 text-xs text-zinc-400 font-mono">
-              <li>Stripe Live &amp; Test Secret Keys</li>
-              <li>AWS Access Key IDs &amp; Secret Access Keys</li>
-              <li>GitHub Personal Access Tokens (PATs) &amp; OAuth Credentials</li>
-              <li>OpenAI, Anthropic &amp; DeepSeek API Keys</li>
-              <li>RSA, EC, OpenSSH, DSA &amp; PGP Private Key blocks</li>
-              <li>Database Connection Strings (<code className="text-zinc-300">postgres://</code>, <code className="text-zinc-300">mongodb://</code>)</li>
+              <li>Stripe Live &amp; Test Keys, Dodo Keys &amp; Resend API Keys</li>
+              <li>AWS Access Key IDs &amp; Env Credential Assignments (incl. <code className="text-zinc-300">DATABASE_URL=</code>)</li>
+              <li>GitHub Tokens &amp; Personal Access Tokens (PATs)</li>
+              <li>OpenAI, Anthropic, DeepSeek &amp; Google API Keys, Slack Tokens &amp; Signed JWTs</li>
+              <li>Private Key blocks &amp; SSH Keys (plus <code className="text-zinc-300">postgres://</code>/<code className="text-zinc-300">mongodb://</code> URIs and Bearer headers in local CLI/MCP)</li>
             </ul>
             <p>
-              Any identified secret is replaced with a class-specific placeholder (such as <code className="text-rose-400 font-mono">[REDACTED_AWS_KEY]</code>, <code className="text-rose-400 font-mono">[REDACTED_GITHUB_TOKEN]</code>, <code className="text-rose-400 font-mono">[REDACTED_DB_URI]</code>, or <code className="text-rose-400 font-mono">[REDACTED_ENV_SECRET]</code>) before downstream processing occurs.
+              Any matched string is replaced with a placeholder (such as <code className="text-rose-400 font-mono">[REDACTED_AWS_KEY]</code>, <code className="text-rose-400 font-mono">[REDACTED_GITHUB_TOKEN]</code>, or <code className="text-rose-400 font-mono">[REDACTED_SECRET]</code>) before downstream processing occurs.
             </p>
           </section>
 

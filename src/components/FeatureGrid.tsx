@@ -55,7 +55,7 @@ export default function FeatureGrid() {
                   <Database className="w-6 h-6 text-cyan-400" />
                 </div>
                 <span className="px-3 py-1 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-xs font-mono font-bold">
-                  Sub-ms SQLite
+                  Local SQLite
                 </span>
               </div>
 
@@ -64,7 +64,7 @@ export default function FeatureGrid() {
                   Persistent Local Agent Memory
                 </h3>
                 <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed font-sans">
-                  Stops AI Agent Amnesia with an on-device SQLite database (<code className="text-cyan-300 font-mono">.gitcontextgen/memory.db</code>). AI coding agents query past architectural decisions and schemas in under 1 millisecond.
+                  Stops AI Agent Amnesia with an on-device SQLite database (<code className="text-cyan-300 font-mono">.gitcontextgen/memory.db</code>) so coding agents can recall past architectural decisions locally.
                 </p>
               </div>
 
@@ -72,10 +72,10 @@ export default function FeatureGrid() {
               <div className="p-5 rounded-2xl bg-black border border-zinc-900 font-mono space-y-3">
                 <div className="flex items-baseline justify-between border-b border-zinc-900 pb-3">
                   <span className="text-3xl font-extrabold text-white tracking-tight">
-                    &lt; 1ms
+                    11 Tools
                   </span>
                   <span className="text-[11px] text-cyan-400 font-semibold uppercase tracking-wider">
-                    Query Latency
+                    Stdio MCP Server
                   </span>
                 </div>
                 <div className="space-y-2 text-[11px] text-zinc-400">
@@ -149,7 +149,7 @@ export default function FeatureGrid() {
                   </p>
                   <p className="flex items-center justify-between">
                     <span>Input Pre-Filtering:</span>
-                    <span className="text-emerald-400 font-bold">0 Raw Code Sent (AST Only)</span>
+                    <span className="text-emerald-400 font-bold">Secret-Scrubbed Summaries</span>
                   </p>
                   <p className="flex items-center justify-between">
                     <span>Max Output Token Cap:</span>
@@ -161,7 +161,7 @@ export default function FeatureGrid() {
 
             <ul className="space-y-2.5 text-xs font-mono text-zinc-400 border-t border-zinc-900 pt-6">
               <li className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Zero surprise API bills via strict multi-tier rate controls
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> No surprise API bills via strict token &amp; rate guardrails
               </li>
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Graceful instant offline fallback to local heuristic engine
@@ -264,10 +264,10 @@ export default function FeatureGrid() {
               <div className="p-5 rounded-2xl bg-black border border-zinc-900 font-mono space-y-3">
                 <div className="flex items-baseline justify-between border-b border-zinc-900 pb-3">
                   <span className="text-3xl font-extrabold text-white tracking-tight">
-                    100%
+                    Unified
                   </span>
                   <span className="text-[11px] text-indigo-400 font-semibold uppercase tracking-wider">
-                    Format Parity
+                    Multi-IDE Spec
                   </span>
                 </div>
                 <div className="space-y-2 text-[11px] text-zinc-400">
@@ -289,7 +289,7 @@ export default function FeatureGrid() {
 
             <ul className="space-y-2.5 text-xs font-mono text-zinc-400 border-t border-zinc-900 pt-6">
               <li className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Zero rule drift across team machines and CI/CD pipelines
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Helps reduce rule drift across IDEs and CLI workflows
               </li>
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Automatic framework stack detection (Next.js, WP, Laravel, Go)

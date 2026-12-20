@@ -84,7 +84,7 @@ export default function NonCoderAnalogySection() {
             </div>
 
             <p className="text-sm text-white/70 leading-relaxed">
-              GitContextGen scans your project link in 10 seconds and creates a clear 1-file blueprint. You drop it into your AI tool, and your AI instantly understands your whole project.
+              GitContextGen scans your public project link in seconds and creates a clear 1-file blueprint. You drop it into your AI tool, and your AI understands your repository structure right away.
             </p>
 
             <div className="space-y-3 font-mono text-xs pt-2">
@@ -98,7 +98,7 @@ export default function NonCoderAnalogySection() {
               </div>
               <div className="p-3 rounded-xl bg-black/60 border border-emerald-500/30 text-emerald-300 flex items-start gap-2">
                 <span className="text-emerald-400 font-bold shrink-0">✓</span>
-                <span>Builds what you asked for correctly on the first try.</span>
+                <span>Builds what you asked for with far fewer mistakes.</span>
               </div>
             </div>
           </motion.div>

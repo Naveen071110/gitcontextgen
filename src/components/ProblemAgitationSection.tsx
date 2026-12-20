@@ -70,7 +70,7 @@ export default function ProblemAgitationSection() {
                   With GitContextGen
                 </div>
                 <span className="text-[10px] font-mono uppercase bg-emerald-950/40 text-emerald-300 px-3 py-1 rounded-md shrink-0">
-                  100% Working Code
+                  Grounded Context
                 </span>
               </div>
 
@@ -85,17 +85,17 @@ export default function ProblemAgitationSection() {
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>Enforces strict project rules so AI writes clean code on the very first try.</span>
+                  <span>Gives AI clear rules so it stays aligned with your stack and conventions.</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>100% beginner friendly — zero setup, zero technical complexity.</span>
+                  <span>Beginner friendly — clear instructions without complex manual setup.</span>
                 </li>
               </ul>
 
               <div className="p-5 rounded-xl bg-black/60 font-mono text-xs text-emerald-300/90 space-y-1.5">
                 <p className="text-emerald-400 font-bold">{'// GitContextGen Generated Context:'}</p>
-                <p className="text-white/70">✓ Full Tree Indexed • Rules Active • 0 Hallucinations</p>
+                <p className="text-white/70">✓ Structure Mapped • Rules Generated • Fewer Hallucinations</p>
               </div>
             </div>
 

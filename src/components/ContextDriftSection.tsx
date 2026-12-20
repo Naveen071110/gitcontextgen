@@ -57,7 +57,7 @@ export default function ContextDriftSection() {
               + Updated Reference: src/app/api/analyze/route.ts (Verified in HEAD snapshot)
             </p>
             <p className="text-white/70 pt-2">
-              ✓ Snapshot diff &amp; secret scan passed (12+ credential classes scrubbed)
+              ✓ Snapshot diff &amp; secret scan passed (16 regex redaction rules)
             </p>
           </div>
 

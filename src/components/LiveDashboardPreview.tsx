@@ -43,7 +43,7 @@ export default function LiveDashboardPreview() {
       <div className="w-full max-w-3xl mx-auto flex flex-col items-center justify-center text-center mb-7 sm:mb-10 md:mb-16">
         <div className="w-full flex justify-center mb-4">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-mono text-amber-400 shadow-sm">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Interactive Feature Dashboard
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Interactive Sample Preview
           </div>
         </div>
         <h2 className="text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight text-white mb-4 leading-tight text-center w-full">
@@ -51,7 +51,7 @@ export default function LiveDashboardPreview() {
           <span className="font-serif italic font-normal text-amber-300">Engineered for Teams.</span>
         </h2>
         <p className="text-zinc-400 text-sm sm:text-base leading-relaxed text-center max-w-[34ch] sm:max-w-xl mx-auto w-full">
-          Inspect your indexed codebase map, monitor token billing savings via local L2 cache, and preview automated client delivery summaries.
+          Inspect an illustrative workspace map, compare cached pulls vs. full-tree re-reads, and preview sample handoff summaries.
         </p>
       </div>
 
@@ -137,7 +137,7 @@ export default function LiveDashboardPreview() {
                     Indexed AST Topology Diagram
                   </span>
                   <span className="text-[#3fb950] font-semibold flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5" /> 0 Secrets Leaked (Regex Shield Active)
+                    <ShieldCheck className="w-3.5 h-3.5" /> 16 Regex Redaction Rules (Sample View)
                   </span>
                 </div>
 
@@ -186,7 +186,7 @@ export default function LiveDashboardPreview() {
                     <g transform="translate(390, 23)">
                       <rect width="180" height="44" rx="8" fill="#1f242c" stroke="#58a6ff" strokeWidth="1" strokeDasharray="3 3" />
                       <text x="90" y="21" textAnchor="middle" fill="#f0f6fc" fontSize="10" fontFamily="monospace">Claude Code CLI</text>
-                      <text x="90" y="33" textAnchor="middle" fill="#58a6ff" fontSize="9" fontFamily="monospace">&lt; 12ms stdio hook</text>
+                      <text x="90" y="33" textAnchor="middle" fill="#58a6ff" fontSize="9" fontFamily="monospace">local stdio MCP</text>
                     </g>
 
                     {/* Target End Leaf: Cursor Composer */}
@@ -200,7 +200,7 @@ export default function LiveDashboardPreview() {
                     <g transform="translate(390, 153)">
                       <rect width="180" height="44" rx="8" fill="#1f242c" stroke="#3fb950" strokeWidth="1" strokeDasharray="3 3" />
                       <text x="90" y="21" textAnchor="middle" fill="#f0f6fc" fontSize="10" fontFamily="monospace">Write-Lock Engine</text>
-                      <text x="90" y="33" textAnchor="middle" fill="#3fb950" fontSize="9" fontFamily="monospace">Zero Race Conditions</text>
+                      <text x="90" y="33" textAnchor="middle" fill="#3fb950" fontSize="9" fontFamily="monospace">PID File Locking</text>
                     </g>
                   </svg>
                 </div>
@@ -220,10 +220,10 @@ export default function LiveDashboardPreview() {
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#30363d] text-xs font-mono">
                   <span className="text-[#8b949e] flex items-center gap-2">
                     <Database className="w-3.5 h-3.5 text-amber-400" />
-                    Token Consumption Benchmark (10 Continuous Agent Tasks)
+                    Illustrative Example: Cached Context vs. Full-Tree Re-Reads
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-950/40 border border-emerald-500/40 text-emerald-400 font-bold">
-                    92% Drop in Token Costs
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-950/40 border border-amber-500/40 text-amber-300 font-bold">
+                    Sample Illustration (Results Vary)
                   </span>
                 </div>
 
@@ -236,7 +236,7 @@ export default function LiveDashboardPreview() {
                         <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]" />
                         Without GitContextGen (Raw Full-Tree Re-Reads)
                       </span>
-                      <span className="text-[#f85149] font-bold">125,000 tokens ($0.375 / query)</span>
+                      <span className="text-[#f85149] font-bold">Large repeated dumps (example)</span>
                     </div>
                     <div className="w-full h-8 rounded-lg bg-[#161b22] border border-[#30363d] p-1 overflow-hidden">
                       <motion.div
@@ -257,7 +257,7 @@ export default function LiveDashboardPreview() {
                         <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]" />
                         With GitContextGen L2 Cache (AST Boundary Pulls)
                       </span>
-                      <span className="text-[#3fb950] font-bold">10,000 tokens ($0.030 / query)</span>
+                      <span className="text-[#3fb950] font-bold">Compact targeted pulls (example)</span>
                     </div>
                     <div className="w-full h-8 rounded-lg bg-[#161b22] border border-[#30363d] p-1 overflow-hidden">
                       <motion.div
@@ -275,16 +275,16 @@ export default function LiveDashboardPreview() {
                 {/* Metric Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs font-mono">
                   <div className="p-3.5 rounded-xl bg-[#161b22] border border-[#30363d]">
-                    <span className="text-[#8b949e] text-[11px] block">Agency Monthly Savings</span>
-                    <strong className="text-xl font-bold text-[#f0f6fc]">$345.00+ / mo</strong>
+                    <span className="text-[#8b949e] text-[11px] block">Web Analysis Cache TTL</span>
+                    <strong className="text-xl font-bold text-[#f0f6fc]">12 Hours</strong>
                   </div>
                   <div className="p-3.5 rounded-xl bg-[#161b22] border border-[#30363d]">
-                    <span className="text-[#8b949e] text-[11px] block">Average Cache Hit Latency</span>
-                    <strong className="text-xl font-bold text-[#3fb950]">&lt; 12ms</strong>
+                    <span className="text-[#8b949e] text-[11px] block">Local CLI Disk Cache TTL</span>
+                    <strong className="text-xl font-bold text-[#3fb950]">1 Hour</strong>
                   </div>
                   <div className="p-3.5 rounded-xl bg-[#161b22] border border-[#30363d]">
-                    <span className="text-[#8b949e] text-[11px] block">Context Window Headroom</span>
-                    <strong className="text-xl font-bold text-[#58a6ff]">190k+ Free Tokens</strong>
+                    <span className="text-[#8b949e] text-[11px] block">Browser Session Cache</span>
+                    <strong className="text-xl font-bold text-[#58a6ff]">1 Hour (Tab)</strong>
                   </div>
                 </div>
               </motion.div>
@@ -308,7 +308,7 @@ export default function LiveDashboardPreview() {
 
                   <button
                     type="button"
-                    onClick={() => handleCopy('GitContextGen Agency Client Verification: All sprint deliverables audited with 0 CVE vulnerabilities and synchronized AI rules.', 'handoff-report')}
+                    onClick={() => handleCopy('GitContextGen Sample Handoff Summary: Git-history deliverables, manifest-based OSV.dev advisory lookup, and synced rule files. Unexecuted checks are marked NOT RUN.', 'handoff-report')}
                     className="px-3.5 py-1.5 min-h-[36px] rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] flex items-center gap-1.5 transition cursor-pointer touch-manipulation"
                   >
                     {copiedSection === 'handoff-report' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
@@ -318,25 +318,25 @@ export default function LiveDashboardPreview() {
 
                 <div className="p-4 rounded-xl bg-[#161b22] border border-[#30363d] space-y-3 font-sans">
                   <div className="flex items-center gap-2 text-[#3fb950] font-mono text-xs font-semibold">
-                    <CheckCircle2 className="w-4 h-4" /> Ready for Production Client Delivery
+                    <CheckCircle2 className="w-4 h-4" /> Sample Handoff Summary Preview
                   </div>
 
                   <div className="space-y-2 text-xs text-[#c9d1d9] leading-relaxed">
                     <div className="flex items-start gap-2">
                       <span className="text-[#3fb950] font-bold">✓</span>
-                      <span><strong>TypeScript Architecture:</strong> 100% strict type compliance across 23 dynamic routes with zero runtime exceptions.</span>
+                      <span><strong>Repository Layout:</strong> Summarizes routes, manifests, and recent git commits (sample preview).</span>
                     </div>
                     <div className="flex items-start gap-2">
                       <span className="text-[#3fb950] font-bold">✓</span>
-                      <span><strong>Security & Vulnerabilities:</strong> 0 open CVE alerts detected via automated OSV.dev dependency audit.</span>
+                      <span><strong>Dependency Lookup:</strong> Checks parsed manifests against OSV.dev advisories; unexecuted tests/scans are marked NOT RUN.</span>
                     </div>
                     <div className="flex items-start gap-2">
                       <span className="text-[#3fb950] font-bold">✓</span>
-                      <span><strong>Open-Source Licensing:</strong> Verified MIT/SPDX guardrails prevent IP contamination for commercial use.</span>
+                      <span><strong>License Metadata:</strong> Reports SPDX identifiers found in repository files when present.</span>
                     </div>
                     <div className="flex items-start gap-2">
                       <span className="text-[#3fb950] font-bold">✓</span>
-                      <span><strong>Future Maintenance AI Rules:</strong> Synchronized .cursor/rules/*.mdc & CLAUDE.md prevent context rot during future agency retainers.</span>
+                      <span><strong>AI Rule Files:</strong> Exports .cursor/rules/*.mdc, CLAUDE.md, and AGENTS.md for handoff continuity.</span>
                     </div>
                   </div>
                 </div>

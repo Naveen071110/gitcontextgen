@@ -148,17 +148,17 @@ export default function DemoVideoSection() {
                           </span>
                         </div>
                         <p className="text-[10px] text-zinc-500 font-mono">
-                          AST Engine v1.6.0 · 42 Files Scanned
+                          Sample Preview · @gitcontextgen/core v1.0.1
                         </p>
                       </div>
                     </div>
 
                     <div className="hidden sm:flex items-center gap-2 text-xs font-mono">
                       <span className="px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300">
-                        ⚡ 92% Token Reduction
+                        Compact Context Preview
                       </span>
                       <span className="px-2.5 py-1 rounded-md bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 font-semibold">
-                        98 / 100 Health
+                        Sample Readiness View
                       </span>
                     </div>
                   </div>
@@ -192,10 +192,10 @@ export default function DemoVideoSection() {
                         Security Audit
                       </span>
                       <p className="text-xs text-white font-semibold font-mono truncate">
-                        0 Exposed Secrets
+                        Regex Secret Scrubbing
                       </p>
                       <span className="text-[10px] text-emerald-400 font-mono">
-                        ✓ 16 Rules / 12+ Classes
+                        ✓ 16 Redaction Rules
                       </span>
                     </div>
                   </div>

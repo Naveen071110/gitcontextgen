@@ -20,13 +20,19 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
 
   useEffect(() => {
     const handleScroll = () => {
-      // Show CTA once scrolled past the initial hero view (300px)
-      setIsVisible(window.scrollY > 300);
+      const scrolledPastHero = window.scrollY > 300;
+      const nearFooter =
+        document.documentElement.scrollHeight - (window.scrollY + window.innerHeight) < 260;
+      setIsVisible(scrolledPastHero && !nearFooter);
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
     handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, []);
 
   const handleScrollToHero = () => {
@@ -75,9 +81,9 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
 
   return (
     <div
-      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-3xl px-2 transition-all duration-300"
+      className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl transition-all duration-300"
     >
-      <div className="relative bg-black/95 border border-white/20 rounded-2xl p-4 sm:p-5 pr-10 sm:pr-12 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="relative w-full overflow-hidden bg-black/95 border border-white/20 rounded-2xl p-3.5 sm:p-5 pr-10 sm:pr-12 shadow-2xl backdrop-blur-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => setDismissed(true)}
@@ -87,15 +93,15 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
           <X className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-3.5 text-left min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5 text-cyan-400 shrink-0" />
+        <div className="flex items-center gap-3 text-left w-full sm:w-auto flex-1 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400 shrink-0" />
           </div>
-          <div className="min-w-0">
-            <h4 className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <h4 className="text-sm font-bold text-white leading-snug">
               {repoUrl ? 'Save this analysis to your workspace' : 'Instant Codebase Context for AI Agents'}
             </h4>
-            <p className="text-xs text-white/50 font-mono truncate">
+            <p className="text-xs text-white/60 font-mono line-clamp-1 sm:truncate">
               {repoUrl
                 ? 'Store generated CLAUDE.md, Mermaid map & project memories.'
                 : 'Analyze any public GitHub repository — architecture maps & agent rules.'}

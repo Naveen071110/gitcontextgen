@@ -38,7 +38,7 @@ export default function TerminalLoader({
     tagColor: 'text-[#58a6ff] bg-[#1f6feb]/15 border-[#388bfd]/30',
     type: 'cmd',
     time: '0.00s',
-    text: `gitcontextgen analyze https://github.com/${owner}/${repo} --strict --sync-rules`,
+    text: `gitcontextgen analyze https://github.com/${owner}/${repo}`,
   };
 
   const detectedFrameworkLabel = framework || 'Next.js';
@@ -99,7 +99,7 @@ export default function TerminalLoader({
     {
       tag: 'SANITIZATION',
       tagColor: 'text-[#f0883e] bg-[#bd561d]/15 border-[#d29922]/30',
-      text: `[Sanitization Vault] Scanning 7 secret classes with 500KB ReDoS guard (redacting Stripe, AWS, PATs, env vars)...`,
+      text: `[Sanitization Vault] Scanning 16 regex secret rules with 500KB ReDoS guard (redacting Stripe, AWS, PATs, env vars)...`,
       stepTitle: 'Scrubbing secrets & credentials...',
       delayMs: 1300,
       type: 'info',

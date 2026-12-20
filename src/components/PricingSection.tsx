@@ -130,6 +130,9 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Local Heuristic Analysis Engine
                   </li>
                   <li className="flex items-center gap-3">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Free Local Stdio MCP Server &amp; SQLite Memory
+                  </li>
+                  <li className="flex items-center gap-3">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Basic Mermaid.js Architecture Diagrams
                   </li>
                   <li className="flex items-center gap-3">
@@ -177,16 +180,16 @@ export default function PricingSection() {
                     <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Everything in Free Sandbox
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Persistent Local MCP Memory (.gitcontextgen/memory.db)
+                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Up to 5 Saved Cloud Workspaces (Planned)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Multi-Agent Atomic PID Mutex Lock
+                    <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" /> Higher Cloud Memory &amp; Remote MCP Limits (Planned)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> 5-Tab Executive Excel (.xlsx) Workbooks
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> Priority Queue for AI-Enhanced Analysis (Planned)
                   </li>
                   <li className="flex items-center gap-3 font-semibold text-white">
-                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> 150 AI-Enhanced Analyses / month
+                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> 150 AI-Enhanced Analyses / month (Planned)
                   </li>
                   <li className="flex items-center gap-3">
                     <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" /> Bidirectional CLAUDE.md &amp; .mdc Sync
@@ -290,8 +293,8 @@ export default function PricingSection() {
           </div>
         </div>
 
-        {/* Step 5: Done-For-You (DFY) Setup Add-On (High-Margin Upsell) */}
-        <div className="w-full max-w-4xl mx-auto rounded-2xl bg-zinc-950/80 border border-zinc-900 hover:border-zinc-800 p-8 flex flex-col md:flex-row items-center justify-between gap-8 text-left shadow-2xl mb-14 relative overflow-hidden transition-all duration-300">
+        {/* Step 5: Done-For-You (DFY) Setup Add-On (Planned Post-MVP) */}
+        <div id="dfy-setup" className="w-full max-w-4xl mx-auto rounded-2xl bg-zinc-950/80 border border-zinc-900 hover:border-zinc-800 p-8 flex flex-col md:flex-row items-center justify-between gap-8 text-left shadow-2xl mb-14 relative overflow-hidden transition-all duration-300 scroll-mt-28">
           <div className="space-y-3 max-w-xl">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/10 text-amber-300 text-[11px] font-mono font-bold border border-amber-400/30">
               <Users className="w-3.5 h-3.5 text-amber-400" /> Done-For-You Team Integration Pack

@@ -9,7 +9,7 @@
 [![npm version](https://img.shields.io/npm/v/@gitcontextgen/core?style=flat-square&color=emerald)](https://www.npmjs.com/package/@gitcontextgen/core)
 [![MCP Protocol](https://img.shields.io/badge/MCP-Standard_Protocol_v1.6-06b6d4?style=flat-square)](https://modelcontextprotocol.io/)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.2_Webpack-black?style=flat-square&logo=next.js)](https://nextjs.org/)
-[![Production Web](https://img.shields.io/badge/Production-gitcontextgen.com-f38020?style=flat-square&logo=cloudflare)](https://gitcontextgen.com)
+[![Beta Web](https://img.shields.io/badge/Beta-workers.dev-f38020?style=flat-square&logo=cloudflare)](https://repopulse-ai.singhnaveen360.workers.dev)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/Naveen071110/gitcontextgen/ci-cd.yml?branch=main&style=flat-square&label=CI%2FCD)](https://github.com/Naveen071110/gitcontextgen/actions)
 
 ---
@@ -43,7 +43,7 @@ The demo shows GitContextGen analyzing a live repository in under 30 seconds:
 
 ## 💥 The Problem: The "Context Debt Crisis"
 
-AI coding models (Claude 3.7 Sonnet, Claude Code CLI, Cursor Composer, GitHub Copilot) are only as effective as the context you feed them. When developers point AI agents at a raw codebase, three catastrophic failures occur:
+AI coding models (Claude Code CLI, Cursor Composer, GitHub Copilot, Windsurf) are only as effective as the context you feed them. When developers point AI agents at a raw codebase, three common failures occur:
 
 1. **Context Window Exhaustion & Blind Grepping**: Agents run blind recursive scans, stuffing thousands of lines of irrelevant dependencies and build caches into the context window, burning through token budgets in minutes.
 2. **Rule Fragmentation & Silent Hallucination**: You maintain a `CLAUDE.md` for CLI workflows and `.cursorrules` for editor prompts. They drift immediately. Worse, Cursor 0.40+ silently ignores flat `.cursorrules` in Composer mode unless migrated to `.cursor/rules/*.mdc` with explicit `alwaysApply: true` YAML frontmatter.
@@ -240,7 +240,7 @@ Local directory walkers actively evaluate every file against our strict security
 ```javascript
 /\.(pem|key|pkcs12|pfx|p12|kdb|sqlite|sqlite3|rdb|env(\..+)?)$|^(id_rsa|id_dsa|id_ecdsa|id_ed25519|secrets?|secrets\.json|credentials|credentials\.json|service-account|master\.key|\.npmrc|\.netrc)$/i
 ```
-Private keys, `.env*` files, local database files, and credentials are **strictly blocked from entering the context index or model prompts**.
+Private keys, `.env*` files, local database files, and credential patterns matched by our best-effort ignore/regex rules are excluded from entering the context index or model prompts (always review sensitive repos before sharing).
 
 ### 3. Circular Symlink Cycle Defense
 Uses `fs.realpathSync` to track visited physical inode paths. Circular dependencies and recursive directory loops are detected and halted immediately with a safe recursion ceiling of 12.
@@ -302,8 +302,8 @@ gitcontextgen map --style layered --output architecture.mmd
 
 ## 🌐 Web App & Cloudflare Edge Sandbox
 
-Prefer a browser GUI? Use our live production deployment on Cloudflare Workers:  
-👉 **[https://gitcontextgen.com](https://gitcontextgen.com)**
+Prefer a browser GUI? Use our current beta deployment on Cloudflare Workers (custom domain cutover controlled via `NEXT_PUBLIC_APP_URL`):  
+👉 **[https://repopulse-ai.singhnaveen360.workers.dev](https://repopulse-ai.singhnaveen360.workers.dev)**
 
 * **OSV.dev Integration**: Live batch vulnerability scanning.
 * **Kroki.io Engine**: Instant vector SVG architecture rendering.
@@ -338,4 +338,4 @@ npm run test:cli
 
 ## 📄 License
 
-Distributed under the [MIT License](LICENSE). Local CLI/MCP mode stores data on disk in `.gitcontextgen/`; the optional web app uses Supabase (12-hour `cache_store` + saved workspaces/memories), DeepSeek (optional sanitized AST synthesis), Google OSV.dev, Kroki.io, and QuickChart.io. See [Privacy Policy](/privacy) for full details.
+Distributed under the [MIT License](LICENSE). Local CLI/MCP mode stores data on disk in `.gitcontextgen/`; the optional web app uses Supabase (12-hour `cache_store` + saved workspaces/memories), DeepSeek (optional sanitized AST synthesis), Google OSV.dev, Kroki.io, and QuickChart.io. See [Privacy Policy](https://repopulse-ai.singhnaveen360.workers.dev/privacy) for full details.

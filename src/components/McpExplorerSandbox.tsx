@@ -98,7 +98,7 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
   };
 
   // Tools Accordion State
-  const [expandedTool, setExpandedTool] = useState<string | null>('search_codebase');
+  const [expandedTool, setExpandedTool] = useState<string | null>('gitcontextgen_analyze');
 
   // Sandbox Query State
   const [queryInput, setQueryInput] = useState<string>(
@@ -106,7 +106,7 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
       ? 'Find where database connection queries are escaping'
       : 'Generate a structural map for Next.js folder routes'
   );
-  const [selectedTool, setSelectedTool] = useState<string>('search_codebase');
+  const [selectedTool, setSelectedTool] = useState<string>('gitcontextgen_analyze');
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
   const [executionResult, setExecutionResult] = useState<{
     callJson: string;
@@ -133,10 +133,10 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
   // Defined MCP Tools
   const tools: McpToolDefinition[] = [
     {
-      id: 'search_codebase',
-      name: 'search_codebase',
-      badge: 'Query Engine',
-      description: 'Performs semantic AST & regex query matching across indexed repository boundaries. Returns exact file locations, function signatures, and context snippets.',
+      id: 'gitcontextgen_analyze',
+      name: 'gitcontextgen_analyze',
+      badge: 'Repo Scanner',
+      description: 'Analyzes a local directory or public GitHub URL and returns indexed file trees, detected dependencies, manifests, and truncation notices.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -175,10 +175,10 @@ export async function executeQuery(sql: string, params: unknown[]) {
       },
     },
     {
-      id: 'get_ast_tree',
-      name: 'get_ast_tree',
+      id: 'gitcontextgen_get_topology',
+      name: 'gitcontextgen_get_topology',
       badge: 'Topology Engine',
-      description: 'Generates zero-hallucination codebase topology schemas, directory boundaries, API endpoint maps, and component hierarchies.',
+      description: 'Returns repository directory layout, module boundaries, API routes, and entry-point structure.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -216,10 +216,10 @@ ${r.fileTreeSummary ? r.fileTreeSummary.split('\n').slice(0, 12).join('\n') : `s
       },
     },
     {
-      id: 'get_framework_rules',
-      name: 'get_framework_rules',
+      id: 'gitcontextgen_get_rules',
+      name: 'gitcontextgen_get_rules',
       badge: 'Rule Compiler',
-      description: 'Extracts synthesized architectural constraints and framework-specific rules (Next.js App Router rules or WordPress WPCS security standards) with alwaysApply: true.',
+      description: 'Generates architectural constraints and framework-specific rules (CLAUDE.md, .cursor/rules/*.mdc with alwaysApply: true, AGENTS.md, or WordPress WPCS).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -249,10 +249,10 @@ alwaysApply: true
       },
     },
     {
-      id: 'sync_rules',
-      name: 'sync_rules',
-      badge: 'Concurrency Lock',
-      description: 'Executes bidirectional write-locks with PID-aware collision protection, synchronizing context directly into .cursor/rules and CLAUDE.md files.',
+      id: 'gitcontextgen_get_architecture',
+      name: 'gitcontextgen_get_architecture',
+      badge: 'Architecture Map',
+      description: 'Generates Mermaid.js dependency and architecture diagrams (plus Kroki SVG/PNG links) matched to the detected ecosystem.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1324,9 +1324,9 @@ alwaysApply: true
                   } else if (preset.includes('priming bundle')) {
                     setSelectedTool('gitcontextgen_get_context');
                   } else if (preset.includes('map')) {
-                    setSelectedTool('get_ast_tree');
+                    setSelectedTool('gitcontextgen_get_topology');
                   } else {
-                    setSelectedTool('search_codebase');
+                    setSelectedTool('gitcontextgen_analyze');
                   }
                 }}
                 className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-[#8b949e] hover:text-[#c9d1d9] transition cursor-pointer"
@@ -1560,7 +1560,7 @@ export function McpUpgradePlaceholder() {
           Model Context Protocol (MCP) Server Explorer
         </h3>
         <p className="text-xs text-[#8b949e] font-mono leading-relaxed">
-          The interactive MCP server sandbox, sub-millisecond AST query stream, and local stdio daemon are reserved for Pro Builder and Agency Team plans.
+          The local stdio MCP server and SQLite project memory are free to use locally with no license key required. Run <code className="text-[#58a6ff]">npx -y @gitcontextgen/core mcp</code> to connect Claude Code, Cursor, or Windsurf.
         </p>
       </div>
 
@@ -1569,7 +1569,7 @@ export function McpUpgradePlaceholder() {
           href="/pricing"
           className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#238636] to-[#2ea043] text-white font-mono text-xs font-bold transition hover:opacity-90 flex items-center gap-2 shadow-lg"
         >
-          <span>Upgrade to Pro Builder</span>
+          <span>View Free Beta Details</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
       </div>

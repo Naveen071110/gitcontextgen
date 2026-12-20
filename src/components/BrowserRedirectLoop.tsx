@@ -246,7 +246,7 @@ export default function BrowserRedirectLoop() {
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 text-amber-300 font-mono text-xs flex items-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.15)]"
                 >
                   <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Token Bill Reduced by <strong>92%</strong></span>
+                  <span>Compact Context Preview (Illustrative)</span>
                 </motion.div>
               </div>
 
@@ -307,7 +307,7 @@ export default function BrowserRedirectLoop() {
               <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800 text-xs font-mono flex items-center justify-between">
                 <div className="flex items-center gap-2 text-zinc-300">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>AI agents ready to code without burning tokens or hallucinations.</span>
+                  <span>AI agents get structured repo context before editing code.</span>
                 </div>
                 <span className="text-amber-400 font-bold hidden sm:inline">AST-Grounded Output</span>
               </div>

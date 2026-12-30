@@ -18,6 +18,10 @@ import {
 } from './types';
 import { MockStore } from './mockStore';
 import { isTestHarnessEnabled } from './env';
+import {
+  L2CacheSanitizationError,
+  sanitizeAnalysisResultForL2Cache,
+} from './sanitizer/l2CacheSanitizer';
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number = 1500, errorMsg: string = 'Timeout'): Promise<T> {
   return Promise.race([
@@ -30,6 +34,20 @@ function throwServiceUnavailable(message: string = 'Database service unavailable
   const err = new Error(message) as Error & { status?: number };
   err.status = 503;
   throw err;
+}
+
+function throwDuplicateConflict(message: string = 'Duplicate project workspace.'): never {
+  const err = new Error(message) as Error & { status?: number; code?: string };
+  err.status = 409;
+  err.code = '23505';
+  throw err;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPostgresUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  return (err as { code?: unknown }).code === '23505';
 }
 
 function assertDevMockStoreAllowed(): void {
@@ -92,10 +110,21 @@ export async function getUserProjects(
   }
 }
 
-export async function getProjectById(projectId: string, scopedUserId?: string): Promise<Project | null> {
+export async function getProjectById(
+  projectId: string,
+  scopedUserId?: string,
+  options?: { allowSlugFallback?: boolean }
+): Promise<Project | null> {
+  const cleanId = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!cleanId) return null;
+  const allowSlugFallback = options?.allowSlugFallback ?? true;
+
   if (!isSupabaseConfigured()) {
     assertDevMockStoreAllowed();
-    return scopedUserId ? MockStore.getProjectById(projectId, scopedUserId) || null : null;
+    if (!scopedUserId) return null;
+    const found = MockStore.getProjectById(cleanId, scopedUserId) || null;
+    if (found && !allowSlugFallback && found.id !== cleanId) return null;
+    return found;
   }
 
   try {
@@ -107,32 +136,46 @@ export async function getProjectById(projectId: string, scopedUserId?: string): 
       return null;
     }
 
-    let { data, error } = await supabase
+    const isUuid = UUID_REGEX.test(cleanId);
+    if (isUuid) {
+      const { data, error } = await supabase
+        .from('projects')
+        .select('*')
+        .eq('id', cleanId)
+        .eq('user_id', activeUserId)
+        .maybeSingle();
+
+      if (error) {
+        console.warn('[Database] getProjectById id lookup error:', { code: (error as { code?: string }).code });
+        throwServiceUnavailable('Unable to retrieve project.');
+      }
+
+      if (data) {
+        return data as Project;
+      }
+      if (!allowSlugFallback) {
+        return null;
+      }
+    } else if (!allowSlugFallback) {
+      return null;
+    }
+
+    const slugResult = await supabase
       .from('projects')
       .select('*')
-      .eq('id', projectId)
+      .eq('slug', cleanId)
       .eq('user_id', activeUserId)
       .maybeSingle();
 
-    if (error) {
-      console.warn('[Database] getProjectById id lookup error:', error.message);
+    if (slugResult.error) {
+      console.warn('[Database] getProjectById slug lookup error:', { code: (slugResult.error as { code?: string }).code });
+      throwServiceUnavailable('Unable to retrieve project.');
     }
 
-    if (!data) {
-      const slugResult = await supabase
-        .from('projects')
-        .select('*')
-        .eq('slug', projectId)
-        .eq('user_id', activeUserId)
-        .maybeSingle();
-      if (!slugResult.error && slugResult.data) {
-        data = slugResult.data;
-      }
-    }
-
-    return (data as Project) || null;
+    return (slugResult.data as Project) || null;
   } catch (err: any) {
-    console.warn('[Database] getProjectById exception:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] getProjectById exception:', err instanceof Error ? err.name : 'unknown_error');
     throwServiceUnavailable('Database service unavailable.');
   }
 }
@@ -168,7 +211,7 @@ export async function createProject(payload: {
 
   try {
     const supabase = await createClient();
-    let { data, error } = await supabase
+    const { data, error } = await supabase
       .from('projects')
       .insert({
         user_id: payload.user_id,
@@ -184,40 +227,25 @@ export async function createProject(payload: {
       .select()
       .single();
 
-    // If Supabase table schema does not yet have repo_name / status / analysis_results, retry with basic columns
     if (error) {
-      const retryResult = await supabase
-        .from('projects')
-        .insert({
-          user_id: payload.user_id,
-          repo_url: payload.repo_url,
-          slug: payload.slug,
-          branding_color: payload.branding_color || '#6366f1',
-          audience_tone: payload.audience_tone || 'technical',
-          webhook_secret: webhookSecret,
-        })
-        .select()
-        .single();
-      if (!retryResult.error && retryResult.data) {
-        data = retryResult.data;
-        error = null;
+      if (isPostgresUniqueViolation(error)) {
+        throwDuplicateConflict('Duplicate project workspace.');
       }
+      console.warn('[Database] Supabase createProject error:', { code: (error as { code?: string }).code });
+      throwServiceUnavailable('Failed to create project workspace.');
     }
 
-    if (!error && data) {
-      return {
-        ...(data as Project),
-        repo_name: data.repo_name || repoName,
-        status: data.status || status,
-        analysis_results: data.analysis_results || payload.analysis_results,
-      };
+    if (!data) {
+      throwServiceUnavailable('Failed to create project workspace.');
     }
 
-    console.warn('[Database] Supabase createProject error:', error?.message);
-    throwServiceUnavailable('Failed to create project workspace.');
+    return data as Project;
   } catch (err: any) {
-    if (err?.status === 503) throw err;
-    console.warn('[Database] createProject exception:', err?.message);
+    if (err?.status === 409 || err?.status === 503) throw err;
+    if (isPostgresUniqueViolation(err)) {
+      throwDuplicateConflict('Duplicate project workspace.');
+    }
+    console.warn('[Database] createProject exception:', err instanceof Error ? err.name : 'unknown_error');
     throwServiceUnavailable('Database service unavailable.');
   }
 }
@@ -226,15 +254,27 @@ export async function updateProjectStatus(
   projectId: string,
   status: 'analyzing' | 'completed' | 'failed',
   analysisResults?: AnalyzedCodebaseOutputs,
-  scopedUserId?: string
+  scopedUserId?: string,
+  options?: { onlyIfIncomplete?: boolean }
 ): Promise<Project | null> {
+  const cleanId = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!cleanId) return null;
+
   if (!isSupabaseConfigured()) {
     assertDevMockStoreAllowed();
+    if (options?.onlyIfIncomplete) {
+      if (!scopedUserId) return null;
+      const existing = MockStore.getProjectById(cleanId, scopedUserId);
+      if (!existing) return null;
+      if (existing.status === 'completed' && existing.analysis_results != null) {
+        return null;
+      }
+    }
     return MockStore.updateProject(
-      projectId,
+      cleanId,
       {
         status,
-        ...(analysisResults ? { analysis_results: analysisResults } : {}),
+        ...(analysisResults !== undefined ? { analysis_results: analysisResults } : {}),
       },
       scopedUserId
     );
@@ -245,33 +285,42 @@ export async function updateProjectStatus(
     const { data: { user } } = await supabase.auth.getUser();
     const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
     if (!activeUserId) return null;
+    if (!UUID_REGEX.test(cleanId)) return null;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('projects')
       .update({
         status,
-        ...(analysisResults ? { analysis_results: analysisResults } : {}),
+        ...(analysisResults !== undefined ? { analysis_results: analysisResults } : {}),
       })
-      .eq('id', projectId)
-      .eq('user_id', activeUserId)
-      .select()
-      .maybeSingle();
+      .eq('id', cleanId)
+      .eq('user_id', activeUserId);
+
+    if (options?.onlyIfIncomplete) {
+      query = query.or('status.in.(analyzing,failed),status.is.null,analysis_results.is.null');
+    }
+
+    const { data, error } = await query.select().maybeSingle();
 
     if (error) {
-      console.warn('[Database] updateProjectStatus warning:', error.message);
-      return null;
+      console.warn('[Database] updateProjectStatus error:', { code: (error as { code?: string }).code });
+      throwServiceUnavailable('Failed to update project status.');
     }
     return (data as Project) || null;
   } catch (err: any) {
-    console.warn('[Database] updateProjectStatus exception:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] updateProjectStatus exception:', err instanceof Error ? err.name : 'unknown_error');
     throwServiceUnavailable('Database service unavailable.');
   }
 }
 
 export async function deleteProjectDb(projectId: string, scopedUserId?: string): Promise<boolean> {
+  const cleanId = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!cleanId) return false;
+
   if (!isSupabaseConfigured()) {
     assertDevMockStoreAllowed();
-    return scopedUserId ? MockStore.deleteProject(projectId, scopedUserId) : false;
+    return scopedUserId ? MockStore.deleteProject(cleanId, scopedUserId) : false;
   }
 
   try {
@@ -279,20 +328,23 @@ export async function deleteProjectDb(projectId: string, scopedUserId?: string):
     const { data: { user } } = await supabase.auth.getUser();
     const activeUserId = user?.id || (isTestHarnessEnabled() ? scopedUserId : undefined);
     if (!activeUserId) return false;
+    if (!UUID_REGEX.test(cleanId)) return false;
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('projects')
       .delete()
-      .eq('id', projectId)
-      .eq('user_id', activeUserId);
+      .eq('id', cleanId)
+      .eq('user_id', activeUserId)
+      .select('id');
 
     if (error) {
-      console.warn('[Database] deleteProjectDb warning:', error.message);
-      return false;
+      console.warn('[Database] deleteProjectDb error:', { code: (error as { code?: string }).code });
+      throwServiceUnavailable('Failed to delete project workspace.');
     }
-    return true;
+    return Array.isArray(data) && data.length >= 1;
   } catch (err: any) {
-    console.warn('[Database] deleteProjectDb Supabase exception:', err?.message);
+    if (err?.status === 503) throw err;
+    console.warn('[Database] deleteProjectDb Supabase exception:', err instanceof Error ? err.name : 'unknown_error');
     throwServiceUnavailable('Database service unavailable.');
   }
 }
@@ -680,11 +732,24 @@ export async function saveL2CachedAnalysis(
   repo: string,
   data: RepositoryAnalysisResult
 ): Promise<void> {
-  const repoKey = `${owner}/${repo}`.toLowerCase();
+  if (typeof owner !== 'string' || typeof repo !== 'string' || !owner.trim() || !repo.trim()) {
+    console.warn('[L2 Cache] Refused to cache payload due to invalid repository key.');
+    throw new L2CacheSanitizationError('unsupported_value', 'Invalid L2 cache repository identifier.');
+  }
+
+  const sanitized = sanitizeAnalysisResultForL2Cache(data);
+  if (!sanitized.ok) {
+    console.warn('[L2 Cache] Refused to cache payload due to sanitization failure:', {
+      reason: sanitized.reason,
+    });
+    throw new L2CacheSanitizationError(sanitized.reason, sanitized.message);
+  }
+
+  const repoKey = `${owner.trim()}/${repo.trim()}`.toLowerCase();
 
   if (!isSupabaseConfigured()) {
     if (process.env.NODE_ENV !== 'production') {
-      MockStore.setL2Cache(repoKey, data);
+      MockStore.setL2Cache(repoKey, sanitized.value);
     }
     return;
   }
@@ -697,7 +762,7 @@ export async function saveL2CachedAnalysis(
         .upsert(
           {
             repo_key: repoKey,
-            analysis_results: data,
+            analysis_results: sanitized.value,
             created_at: new Date().toISOString(),
           },
           { onConflict: 'repo_key' }

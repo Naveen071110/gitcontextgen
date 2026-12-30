@@ -1,4 +1,3 @@
-import { deepseek } from './deepseek';
 import { getWordPressCursorRules } from '../rules/presets/wordpress';
 import {
   ExportFormat,
@@ -162,32 +161,10 @@ ${fileTreeSummary}
 ${manifestContent ? `Package Manifest:\n${manifestContent}\n` : ''}
 ${readmeContent ? `README Content:\n${readmeContent}\n` : ''}`;
 
-  if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
-    try {
-      const response = await deepseek.chat.completions.create(
-        {
-          model: 'deepseek-chat',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          response_format: { type: 'json_object' },
-          temperature: 0.1,
-        },
-        { timeout: 15000, signal: AbortSignal.timeout(15000) }
-      );
-
-      const rawJson = response.choices[0]?.message?.content;
-      if (rawJson) {
-        const parsed = JSON.parse(rawJson) as MasterCoordinatorOutput;
-        if (parsed.threeLineTruth && parsed.compiledMarkdown) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('DeepSeek Master Coordinator JSON call failed, using high-density fallback synthesizer:', err);
-    }
-  }
+  // Direct DeepSeek SDK calls removed (Phase 2C-1C-C.2I-B): keep deterministic local synthesis only.
+  void systemPrompt;
+  void userPrompt;
+  void options;
 
   // Comprehensive High-Value Fallback Generator
   const deepMarkdown = generateDeepAgencyAuditReport(repoName, fileTreeSummary, format, manifestContent, readmeContent);
@@ -263,32 +240,10 @@ CRITICAL RULES:
 4. All display labels MUST be wrapped in double quotes inside brackets (e.g. NodeId["app/page.tsx"]).
 5. Connect real dependencies and data flow lines reflecting how these files interact.`;
 
-  if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
-    try {
-      const response = await deepseek.chat.completions.create(
-        {
-          model: 'deepseek-chat',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.1,
-        },
-        { timeout: 15000, signal: AbortSignal.timeout(15000) }
-      );
-
-      const content = response.choices[0]?.message?.content;
-      if (content) {
-        let code = content.trim();
-        code = code.replace(/^```mermaid\s*/i, '').replace(/^```\s*/, '').replace(/```$/, '').trim();
-        if (code.startsWith('graph') || code.startsWith('flowchart')) {
-          return code;
-        }
-      }
-    } catch (err) {
-      console.warn('DeepSeek API call failed for Mermaid architecture, using fallback parser:', err);
-    }
-  }
+  // Direct DeepSeek SDK calls removed (Phase 2C-1C-C.2I-B): keep deterministic Mermaid fallback only.
+  void systemPrompt;
+  void userPrompt;
+  void options;
 
   return generateHeuristicMermaidGraph(repoName, fileTreeSummary);
 }
@@ -328,28 +283,10 @@ Format output into markdown sections:
 - 🐛 **Bug Fixes & Maintenance**
 - 📖 **Documentation & Chore**`;
 
-  if (options?.allowLlm && process.env.DEEPSEEK_API_KEY) {
-    try {
-      const response = await deepseek.chat.completions.create(
-        {
-          model: 'deepseek-chat',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.3,
-        },
-        { timeout: 15000, signal: AbortSignal.timeout(15000) }
-      );
-
-      const content = response.choices[0]?.message?.content;
-      if (content) {
-        return content.trim();
-      }
-    } catch (err) {
-      console.warn('DeepSeek API call failed for release notes:', err);
-    }
-  }
+  // Direct DeepSeek SDK calls removed (Phase 2C-1C-C.2I-B): keep deterministic release notes template only.
+  void systemPrompt;
+  void userPrompt;
+  void options;
 
   return `## 🚀 Release Highlights for ${repoName} (${tone.toUpperCase()} Tone)
 

@@ -1,7 +1,7 @@
 'use client';
 
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -43,16 +43,70 @@ function sanitizeProjectForStorage(project: Project): Project {
   return safeProject;
 }
 
-function getStoredProjects(userId: string): Project[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(`gitcontextgen_projects_${userId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(sanitizeProjectForStorage) : [];
-  } catch {
-    return [];
+const SAFE_SAVE_OWNER_REGEX = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const SAFE_SAVE_REPO_REGEX = /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+
+type AllowedSaveStatus =
+  | 'confirm_save'
+  | 'invalid_repo'
+  | 'saved'
+  | 'already_saved'
+  | 'limit_reached'
+  | 'service_unavailable'
+  | 'save_failed';
+
+const ALLOWED_SAVE_STATUS_SET = new Set<AllowedSaveStatus>([
+  'confirm_save',
+  'invalid_repo',
+  'saved',
+  'already_saved',
+  'limit_reached',
+  'service_unavailable',
+  'save_failed',
+]);
+
+const STATIC_SAVE_STATUS_NOTICES: Record<Exclude<AllowedSaveStatus, 'confirm_save'>, { tone: 'error' | 'info' | 'success'; message: string }> = {
+  invalid_repo: {
+    tone: 'error',
+    message: 'The repository save link was invalid or incomplete. Paste a valid GitHub repository URL below to save it.',
+  },
+  saved: {
+    tone: 'success',
+    message: 'Repository workspace saved.',
+  },
+  already_saved: {
+    tone: 'info',
+    message: 'This repository is already saved in your dashboard.',
+  },
+  limit_reached: {
+    tone: 'error',
+    message: 'Repository limit reached for your current plan. Remove an existing workspace to add another.',
+  },
+  service_unavailable: {
+    tone: 'error',
+    message: 'Database service is temporarily unavailable. Your repository was not saved; please retry shortly.',
+  },
+  save_failed: {
+    tone: 'error',
+    message: 'Could not save the repository workspace. Please retry below.',
+  },
+};
+
+function sanitizeSaveRepoPair(ownerRaw: string | null, repoRaw: string | null): { owner: string; repo: string } | null {
+  const owner = ownerRaw?.trim() || '';
+  const repo = repoRaw?.trim() || '';
+  if (!SAFE_SAVE_OWNER_REGEX.test(owner) || !SAFE_SAVE_REPO_REGEX.test(repo)) {
+    return null;
   }
+  return { owner, repo };
+}
+
+function hasUsableSnapshot(project: Project): boolean {
+  const ar = project.analysis_results;
+  if (!ar || typeof ar !== 'object') return false;
+  const hasClaude = typeof ar.onboarding?.claudeMd === 'string' && ar.onboarding.claudeMd.trim().length > 0;
+  const hasAgents = typeof ar.onboarding?.agentsMd === 'string' && ar.onboarding.agentsMd.trim().length > 0;
+  return hasClaude || hasAgents;
 }
 
 function saveStoredProjects(userId: string, projects: Project[]): void {
@@ -71,6 +125,10 @@ export default function DashboardPage() {
   const [newRepoUrl, setNewRepoUrl] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [isConfirmingSave, setIsConfirmingSave] = useState(false);
+  const [pendingSaveRepo, setPendingSaveRepo] = useState<{ owner: string; repo: string } | null>(null);
+  const [saveNotice, setSaveNotice] = useState<{ tone: 'error' | 'info' | 'success'; message: string } | null>(null);
+  const [projectsLoadFailed, setProjectsLoadFailed] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [diagnostic, setDiagnostic] = useState<string | null>(null);
@@ -86,6 +144,8 @@ export default function DashboardPage() {
   const [mcpError, setMcpError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const createInFlightRef = useRef(false);
+  const confirmSaveInFlightRef = useRef(false);
 
   const safeCopy = (text: string, key: string) => {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
@@ -103,31 +163,73 @@ export default function DashboardPage() {
       });
   };
 
+  const loadProjects = useCallback(async (userId: string) => {
+    setIsLoadingProjects(true);
+    setProjectsLoadFailed(false);
+    try {
+      const res = await getUserProjectsAction();
+      if (res.success && Array.isArray(res.data)) {
+        const serverProjects = res.data as Project[];
+        setProjects(serverProjects);
+        saveStoredProjects(userId, serverProjects);
+        setError(null);
+        setDiagnostic(null);
+      } else {
+        const errText = res.error || 'Could not load saved repositories from the server.';
+        if (errText.toLowerCase().includes('unauthorized')) {
+          setProjects([]);
+          router.push('/auth/login?next=/dashboard&error=session+expired');
+          return;
+        }
+        // Never display stale localStorage items as authoritative on server failure
+        setProjects([]);
+        setProjectsLoadFailed(true);
+        setError(errText);
+      }
+    } catch {
+      setProjects([]);
+      setProjectsLoadFailed(true);
+      setError('Could not load saved repositories from the server. Please retry.');
+    } finally {
+      setIsLoadingProjects(false);
+    }
+  }, [router]);
+
   useEffect(() => {
+    let pendingAuthQuery = '';
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const rawStatus = params.get('save_status')?.trim() || '';
+      if (ALLOWED_SAVE_STATUS_SET.has(rawStatus as AllowedSaveStatus)) {
+        const status = rawStatus as AllowedSaveStatus;
+        if (status === 'confirm_save') {
+          const validPair = sanitizeSaveRepoPair(params.get('save_owner'), params.get('save_repo'));
+          if (validPair) {
+            setPendingSaveRepo(validPair);
+            setSaveNotice(null);
+            pendingAuthQuery = `&save_owner=${encodeURIComponent(validPair.owner)}&save_repo=${encodeURIComponent(validPair.repo)}`;
+          } else {
+            setPendingSaveRepo(null);
+            setSaveNotice(STATIC_SAVE_STATUS_NOTICES.invalid_repo);
+          }
+        } else {
+          setPendingSaveRepo(null);
+          setSaveNotice(STATIC_SAVE_STATUS_NOTICES[status]);
+        }
+      }
+    }
+
     const init = async () => {
       try {
         const supabase = createClient();
         const { data } = await supabase.auth.getUser();
         if (!data?.user) {
-          router.push('/auth/login?error=Please+sign+in+to+access+your+dashboard');
+          router.push(`/auth/login?next=/dashboard${pendingAuthQuery}&error=Please+sign+in+to+access+your+dashboard`);
           return;
         }
         setUser(data.user);
 
-        // Show cached list briefly while loading; server response is authoritative on success
-        const localCached = getStoredProjects(data.user.id);
-        if (localCached.length > 0) {
-          setProjects(localCached);
-        }
-
-        const res = await getUserProjectsAction();
-        if (res.success && Array.isArray(res.data)) {
-          const serverProjects = res.data as Project[];
-          setProjects(serverProjects);
-          saveStoredProjects(data.user.id, serverProjects);
-        } else if (!res.success) {
-          setError(res.error || 'Could not load saved repositories from the server.');
-        }
+        await loadProjects(data.user.id);
 
         const tokenRes = await listMcpTokensAction();
         if (tokenRes.success && tokenRes.data) {
@@ -137,13 +239,63 @@ export default function DashboardPage() {
         }
       } catch (e) {
         console.warn('Auth check error:', e);
-        router.push('/auth/login');
-      } finally {
-        setIsLoadingProjects(false);
+        router.push(`/auth/login?next=/dashboard${pendingAuthQuery}`);
       }
     };
     init();
-  }, [router]);
+  }, [router, loadProjects]);
+
+  const handleDismissPendingSave = () => {
+    if (confirmSaveInFlightRef.current) return;
+    setPendingSaveRepo(null);
+    setSaveNotice(null);
+    router.replace('/dashboard');
+  };
+
+  const handleConfirmPendingSave = async () => {
+    if (!pendingSaveRepo || confirmSaveInFlightRef.current || createInFlightRef.current) return;
+    confirmSaveInFlightRef.current = true;
+    setIsConfirmingSave(true);
+    setError(null);
+    setDiagnostic(null);
+    setSuccessToast(null);
+    setSaveNotice(null);
+    setLoadingStep(`Checking cache and saving ${pendingSaveRepo.owner}/${pendingSaveRepo.repo}...`);
+
+    try {
+      const res = await createAndAnalyzeProjectAction({
+        repoUrl: `https://github.com/${pendingSaveRepo.owner}/${pendingSaveRepo.repo}`,
+      });
+
+      if (res.success && res.project?.id) {
+        const savedProject = res.project;
+        setProjects((prev) => {
+          const updated = [savedProject, ...prev.filter((p) => p.id !== savedProject.id)];
+          if (user?.id) {
+            saveStoredProjects(user.id, updated);
+          }
+          return updated;
+        });
+        setPendingSaveRepo(null);
+        setSuccessToast(
+          res.deduplicated
+            ? `${savedProject.repo_name || `${pendingSaveRepo.owner}/${pendingSaveRepo.repo}`} is already in your dashboard. Opening workspace...`
+            : `Successfully saved ${savedProject.repo_name || `${pendingSaveRepo.owner}/${pendingSaveRepo.repo}`}!`
+        );
+        router.replace(`/dashboard/${savedProject.id}`);
+      } else {
+        setError(res.error || 'Failed to save repository workspace.');
+        setDiagnostic(res.diagnostic || 'Your repository was not saved. You can retry above or paste a URL below.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Error saving repository workspace.');
+      setDiagnostic('An unexpected network error occurred while saving this repository. Please retry.');
+    } finally {
+      confirmSaveInFlightRef.current = false;
+      setIsConfirmingSave(false);
+      setLoadingStep('');
+    }
+  };
 
   const handleSignOut = async () => {
     try {
@@ -171,23 +323,24 @@ export default function DashboardPage() {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRepoUrl.trim()) return;
+    if (!newRepoUrl.trim() || createInFlightRef.current || confirmSaveInFlightRef.current) return;
 
+    createInFlightRef.current = true;
     setIsCreating(true);
     setError(null);
     setDiagnostic(null);
     setSuccessToast(null);
-    setLoadingStep('Cloning AST & parsing codebase architecture...');
+    setLoadingStep('Checking cache & analyzing codebase architecture...');
 
     try {
       const res = await createAndAnalyzeProjectAction({
         repoUrl: newRepoUrl.trim(),
       });
 
-      if (res.success && res.project) {
+      if (res.success && res.project?.id) {
         const savedProject = res.project;
 
-        // Immediate local & persistent state update so the repo is permanently saved!
+        // Immediate local & persistent state update only after confirmed server success
         setProjects(prev => {
           const updated = [savedProject, ...prev.filter(p => p.id !== savedProject.id)];
           if (user?.id) {
@@ -196,13 +349,14 @@ export default function DashboardPage() {
           return updated;
         });
 
-        setSuccessToast(`Successfully analyzed and added ${savedProject.repo_name || 'repository'}!`);
+        setSuccessToast(
+          res.deduplicated
+            ? `${savedProject.repo_name || 'Repository'} is already in your dashboard. Opening workspace...`
+            : `Successfully analyzed and added ${savedProject.repo_name || 'repository'}!`
+        );
         setNewRepoUrl('');
 
-        // Smoothly transition to project detail page
-        setTimeout(() => {
-          router.push(`/dashboard/${savedProject.id}`);
-        }, 500);
+        router.push(`/dashboard/${savedProject.id}`);
       } else {
         setError(res.error || 'Failed to analyze repository.');
         setDiagnostic(res.diagnostic || 'Please verify that the repository URL is correct and publicly accessible.');
@@ -212,6 +366,7 @@ export default function DashboardPage() {
       setError(err?.message || 'Error creating repository workspace.');
       setDiagnostic('An unexpected network error occurred while connecting to GitHub. Please try again.');
     } finally {
+      createInFlightRef.current = false;
       setIsCreating(false);
       setLoadingStep('');
     }
@@ -309,6 +464,69 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* Explicit Guest-Save Confirmation Banner (never auto-saved on mount) */}
+        {pendingSaveRepo && (
+          <div
+            role="region"
+            aria-label="Confirm repository save"
+            className="mt-5 p-4 rounded-md bg-[#161b22] border border-[#1f6feb80] shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#f0f6fc]">
+                Confirm saving <span className="font-mono text-[#58a6ff]">{pendingSaveRepo.owner}/{pendingSaveRepo.repo}</span>
+              </h2>
+              <p className="text-xs text-[#8b949e] mt-1 leading-relaxed">
+                GitHub sign-in succeeded. No repository has been saved yet — click below to reuse a cached snapshot if available or run analysis and save it to your dashboard.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleConfirmPendingSave}
+                disabled={isConfirmingSave || isCreating}
+                className="px-4 py-2 rounded-md bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isConfirmingSave ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>{isConfirmingSave ? 'Saving...' : `Save ${pendingSaveRepo.owner}/${pendingSaveRepo.repo}`}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissPendingSave}
+                disabled={isConfirmingSave}
+                className="px-3 py-2 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs text-[#c9d1d9] cursor-pointer transition disabled:opacity-50"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Allowlisted Callback Status Notice */}
+        {saveNotice && (
+          <div
+            role={saveNotice.tone === 'error' ? 'alert' : 'status'}
+            className={`mt-5 px-4 py-3 rounded-md border text-xs flex items-center justify-between gap-3 ${
+              saveNotice.tone === 'error'
+                ? 'bg-[#da36331a] border-[#f8514960] text-[#f85149]'
+                : saveNotice.tone === 'success'
+                  ? 'bg-[#2386361a] border-[#23863660] text-[#3fb950]'
+                  : 'bg-[#388bfd1a] border-[#1f6feb60] text-[#58a6ff]'
+            }`}
+          >
+            <span>{saveNotice.message}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSaveNotice(null);
+                router.replace('/dashboard');
+              }}
+              className="text-current opacity-80 hover:opacity-100 underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Search + New Repo */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 py-5">
           <div className="relative flex-1">
@@ -333,7 +551,7 @@ export default function DashboardPage() {
             />
             <button
               type="submit"
-              disabled={isCreating || !newRepoUrl}
+              disabled={isCreating || isConfirmingSave || !newRepoUrl}
               className="px-4 py-2 rounded-md bg-[#238636] hover:bg-[#2ea043] text-white text-sm font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isCreating ? (
@@ -412,6 +630,23 @@ export default function DashboardPage() {
               <Loader2 className="w-6 h-6 animate-spin text-[#8b949e] mx-auto mb-3" />
               <p className="text-sm text-[#8b949e]">Loading repositories...</p>
             </div>
+          ) : projectsLoadFailed ? (
+            <div className="px-4 py-12 text-center space-y-3">
+              <AlertCircle className="w-9 h-9 text-[#d29922] mx-auto" />
+              <h4 className="text-base font-semibold text-[#c9d1d9]">Unable to load repositories</h4>
+              <p className="text-xs text-[#8b949e] max-w-md mx-auto">
+                Cached browser entries are hidden because the server could not verify your saved workspaces.
+              </p>
+              {user?.id && (
+                <button
+                  type="button"
+                  onClick={() => loadProjects(user.id)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#238636] hover:bg-[#2ea043] text-xs font-medium text-white cursor-pointer transition"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           ) : filteredProjects.length === 0 ? (
             <div className="px-4 py-12 text-center">
               <FolderGit2 className="w-10 h-10 text-[#30363d] mx-auto mb-3" />
@@ -435,17 +670,20 @@ export default function DashboardPage() {
                           <span className="text-sm font-semibold text-[#58a6ff] hover:underline truncate">
                             {project.repo_name || extractRepoName(project.repo_url) || project.slug}
                           </span>
-                          {project.status === 'analyzing' ? (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono border border-[#1f6feb] bg-[#388bfd1a] text-[#58a6ff] flex items-center gap-1 shrink-0">
-                              <Loader2 className="w-2.5 h-2.5 animate-spin" /> Analyzing
+                          {project.status === 'completed' && hasUsableSnapshot(project) ? (
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono border border-[#238636] bg-[#2386361a] text-[#3fb950] flex items-center gap-1 shrink-0">
+                              <Check className="w-2.5 h-2.5" /> Ready
                             </span>
                           ) : project.status === 'failed' ? (
                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono border border-[#f8514940] bg-[#da36331a] text-[#f85149] flex items-center gap-1 shrink-0">
                               <AlertCircle className="w-2.5 h-2.5" /> Failed
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono border border-[#238636] bg-[#2386361a] text-[#3fb950] flex items-center gap-1 shrink-0">
-                              <Check className="w-2.5 h-2.5" /> Ready
+                            <span
+                              className="px-1.5 py-0.5 rounded-full text-[10px] font-mono border border-[#d2992260] bg-[#d299221a] text-[#d29922] flex items-center gap-1 shrink-0"
+                              title="No completed snapshot is saved and no background job is running."
+                            >
+                              <AlertCircle className="w-2.5 h-2.5" /> Incomplete
                             </span>
                           )}
                           {project.analysis_results?.framework && (

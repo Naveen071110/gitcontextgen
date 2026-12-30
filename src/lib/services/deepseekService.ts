@@ -6,17 +6,20 @@ import { getCachedData, setCachedData } from '../cacheStore';
 import { CodebaseAnalysisInput, detectFramework } from '../analyzer/engine';
 import { sanitizeSecrets } from '../sanitizer/engine';
 import { APP_HOST } from '../config';
+import { isAuthorizedFounderTestUser } from '../env';
 
 /**
  * -------------------------------------------------------------------------
  * DeepSeek Pricing & Budget Constants
  * -------------------------------------------------------------------------
- * DeepSeek-V3 (deepseek-chat) standard rates:
- * - Input (Cache Miss): $0.14 per 1,000,000 tokens
- * - Input (Cache Hit):  $0.014 per 1,000,000 tokens
- * - Output:             $0.28 per 1,000,000 tokens
+ * DeepSeek V4 Flash (`deepseek-flash`) conservative peak rates (USD / 1M tokens):
+ * - Input (Cache Miss): $0.30 per 1,000,000 tokens
+ * - Input (Cache Hit):  $0.006 per 1,000,000 tokens
+ * - Output:             $1.20 per 1,000,000 tokens
+ * Off-peak rates are 50% lower; peak rates are used conservatively to avoid
+ * under-accounting across Chinese public holiday ambiguity.
  */
-export const DEEPSEEK_MODEL = 'deepseek-chat';
+export const DEEPSEEK_MODEL = 'deepseek-flash';
 export const MAX_INPUT_TOKENS = 4000;
 export const MAX_INPUT_CHARS = 14000; // ~3.5 chars/token safety ceiling
 export const MAX_COMPLETION_TOKENS = 1200;
@@ -165,6 +168,159 @@ ${recentCommitsSummary || 'No recent commits available'}
 /**
  * Tier 2: SHA-256 Commit Hash & L2 Cache Gatekeeping
  */
+export const MAX_DEEPSEEK_CACHE_BYTES = 256 * 1024; // 256 KB UTF-8 conservative cap for cached LLM results
+
+const UTF8_ENCODER = new TextEncoder();
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export type DeepSeekSanitizationFailureReason =
+  | 'non_plain_object'
+  | 'dangerous_key'
+  | 'invalid_content'
+  | 'invalid_engine'
+  | 'invalid_cached_flag'
+  | 'invalid_tokens_used'
+  | 'invalid_cost'
+  | 'invalid_reason'
+  | 'payload_too_large'
+  | 'unserializable';
+
+export type DeepSeekCacheSanitizationResult =
+  | { ok: true; value: DeepSeekAnalysisResult }
+  | { ok: false; reason: DeepSeekSanitizationFailureReason };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function hasDangerousOwnKey(obj: Record<string, unknown>): boolean {
+  for (const key of Object.getOwnPropertyNames(obj)) {
+    if (DANGEROUS_KEYS.has(key)) return true;
+  }
+  return false;
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/**
+ * Pure, non-mutating validator and secret sanitizer for DeepSeek cache entries.
+ * Reuses root sanitizeSecrets() directly (no kroki/pako or circular imports).
+ * Enforces plain-object structure, allowlisted keys, string content, supported
+ * engines, finite numeric metrics, and a conservative 256 KB UTF-8 byte cap.
+ */
+export function sanitizeDeepSeekCacheEntry(input: unknown): DeepSeekCacheSanitizationResult {
+  try {
+    if (!isPlainObject(input)) {
+      return { ok: false, reason: 'non_plain_object' };
+    }
+    if (Object.getOwnPropertySymbols(input).length > 0 || hasDangerousOwnKey(input)) {
+      return { ok: false, reason: 'dangerous_key' };
+    }
+
+    const rawContent = input.content;
+    if (typeof rawContent !== 'string') {
+      return { ok: false, reason: 'invalid_content' };
+    }
+    // O(1) UTF-16 length guard + UTF-8 byte ceiling before regex sanitization (prevents allocation & ReDoS spikes)
+    if (
+      rawContent.length > MAX_DEEPSEEK_CACHE_BYTES ||
+      UTF8_ENCODER.encode(rawContent).length > MAX_DEEPSEEK_CACHE_BYTES
+    ) {
+      return { ok: false, reason: 'payload_too_large' };
+    }
+
+    const rawEngine = input.engine;
+    if (rawEngine !== 'deepseek' && rawEngine !== 'local') {
+      return { ok: false, reason: 'invalid_engine' };
+    }
+
+    let cachedFlag = false;
+    if (Object.prototype.hasOwnProperty.call(input, 'cached')) {
+      const rawCached = input.cached;
+      if (rawCached !== undefined) {
+        if (typeof rawCached !== 'boolean') {
+          return { ok: false, reason: 'invalid_cached_flag' };
+        }
+        cachedFlag = rawCached;
+      }
+    }
+
+    const sanitized: DeepSeekAnalysisResult = {
+      content: sanitizeSecrets(rawContent),
+      engine: rawEngine,
+      cached: cachedFlag,
+    };
+
+    if (Object.prototype.hasOwnProperty.call(input, 'tokensUsed')) {
+      const rawTokens = input.tokensUsed;
+      if (rawTokens !== undefined) {
+        if (!isPlainObject(rawTokens)) {
+          return { ok: false, reason: 'invalid_tokens_used' };
+        }
+        if (Object.getOwnPropertySymbols(rawTokens).length > 0 || hasDangerousOwnKey(rawTokens)) {
+          return { ok: false, reason: 'dangerous_key' };
+        }
+        const promptTokens = rawTokens.promptTokens;
+        const completionTokens = rawTokens.completionTokens;
+        const totalTokens = rawTokens.totalTokens;
+        if (
+          !isNonNegativeFiniteNumber(promptTokens) ||
+          !isNonNegativeFiniteNumber(completionTokens) ||
+          !isNonNegativeFiniteNumber(totalTokens)
+        ) {
+          return { ok: false, reason: 'invalid_tokens_used' };
+        }
+        sanitized.tokensUsed = { promptTokens, completionTokens, totalTokens };
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(input, 'costUsd')) {
+      const rawCostUsd = input.costUsd;
+      if (rawCostUsd !== undefined) {
+        if (!isNonNegativeFiniteNumber(rawCostUsd)) {
+          return { ok: false, reason: 'invalid_cost' };
+        }
+        sanitized.costUsd = rawCostUsd;
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(input, 'reason')) {
+      const rawReason = input.reason;
+      if (rawReason !== undefined) {
+        if (typeof rawReason !== 'string') {
+          return { ok: false, reason: 'invalid_reason' };
+        }
+        if (
+          rawReason.length > MAX_DEEPSEEK_CACHE_BYTES ||
+          UTF8_ENCODER.encode(rawReason).length > MAX_DEEPSEEK_CACHE_BYTES
+        ) {
+          return { ok: false, reason: 'payload_too_large' };
+        }
+        sanitized.reason = sanitizeSecrets(rawReason);
+      }
+    }
+
+    // Re-check final serialized UTF-8 byte length after redaction expansion
+    const serialized = JSON.stringify(sanitized);
+    if (typeof serialized !== 'string') {
+      return { ok: false, reason: 'unserializable' };
+    }
+    if (UTF8_ENCODER.encode(serialized).length > MAX_DEEPSEEK_CACHE_BYTES) {
+      return { ok: false, reason: 'payload_too_large' };
+    }
+
+    return { ok: true, value: sanitized };
+  } catch {
+    return { ok: false, reason: 'unserializable' };
+  }
+}
+
 export function computeCommitCacheKey(repoOwner: string, repoName: string, commitSha: string): string {
   const rawKey = `${repoOwner.toLowerCase()}/${repoName.toLowerCase()}@${commitSha.trim().toLowerCase()}`;
   const sha256 = crypto.createHash('sha256').update(rawKey).digest('hex');
@@ -176,23 +332,43 @@ export async function getCachedLlmOutput(
   repoName: string,
   commitSha: string
 ): Promise<DeepSeekAnalysisResult | null> {
-  const cacheKey = computeCommitCacheKey(repoOwner, repoName, commitSha);
+  let cacheKey: string;
+  try {
+    cacheKey = computeCommitCacheKey(repoOwner, repoName, commitSha);
+  } catch {
+    console.warn('[DeepSeek Cache] Skipped cache read due to invalid cache key input.');
+    return null;
+  }
   const redis = getRedis();
 
   if (redis) {
     try {
-      const cached = await redis.get<DeepSeekAnalysisResult>(cacheKey);
-      if (cached) {
-        return { ...cached, cached: true };
+      const cached = await redis.get<unknown>(cacheKey);
+      if (cached !== null && cached !== undefined) {
+        const validated = sanitizeDeepSeekCacheEntry(cached);
+        if (validated.ok) {
+          return { ...validated.value, cached: true };
+        }
+        console.warn('[DeepSeek Cache] Rejected invalid cached entry:', {
+          backend: 'redis',
+          reason: validated.reason,
+        });
       }
     } catch {
       // Fallback to local cache store
     }
   }
 
-  const localCached = getCachedData<DeepSeekAnalysisResult>(cacheKey);
-  if (localCached) {
-    return { ...localCached, cached: true };
+  const localCached = getCachedData<unknown>(cacheKey);
+  if (localCached !== null && localCached !== undefined) {
+    const validated = sanitizeDeepSeekCacheEntry(localCached);
+    if (validated.ok) {
+      return { ...validated.value, cached: true };
+    }
+    console.warn('[DeepSeek Cache] Rejected invalid cached entry:', {
+      backend: 'local',
+      reason: validated.reason,
+    });
   }
 
   return null;
@@ -204,20 +380,38 @@ export async function cacheLlmOutput(
   commitSha: string,
   result: DeepSeekAnalysisResult
 ): Promise<void> {
-  const cacheKey = computeCommitCacheKey(repoOwner, repoName, commitSha);
+  const sanitized = sanitizeDeepSeekCacheEntry(result);
+  if (!sanitized.ok) {
+    console.warn('[DeepSeek Cache] Skipped cache write due to validation failure:', {
+      reason: sanitized.reason,
+    });
+    return;
+  }
+
+  let cacheKey: string;
+  try {
+    cacheKey = computeCommitCacheKey(repoOwner, repoName, commitSha);
+  } catch {
+    console.warn('[DeepSeek Cache] Skipped cache write due to invalid cache key input.');
+    return;
+  }
   const redis = getRedis();
 
   if (redis) {
     try {
       // 24-hour cache TTL
-      await redis.set(cacheKey, result, { ex: 86400 });
+      await redis.set(cacheKey, sanitized.value, { ex: 86400 });
       return;
     } catch {
       // Non-fatal fallback
     }
   }
 
-  setCachedData(cacheKey, result);
+  try {
+    setCachedData(cacheKey, sanitized.value);
+  } catch {
+    // Non-fatal fallback
+  }
 }
 
 /**
@@ -234,39 +428,19 @@ export async function checkUsageLimits(
     return { canUseLlm: false, reason: circuitBreaker.reason || 'Circuit breaker active' };
   }
 
-  const dateKey = getUtcDateKey();
+  void userIp;
+  void userTier;
   const redis = getRedis();
 
-  // A. Guest / Unauthenticated Rate Limiter (2 free per IP/day)
-  if (!userId || userTier === 'FREE') {
-    const guestKey = `deepseek:ratelimit:ip:${userIp}:${dateKey}`;
-
-    if (redis) {
-      try {
-        const count = (await redis.get<number>(guestKey)) || 0;
-        if (count >= GUEST_DAILY_FREE_LIMIT) {
-          return {
-            canUseLlm: false,
-            reason: `Guest daily free limit reached (${count}/${GUEST_DAILY_FREE_LIMIT})`,
-          };
-        }
-      } catch {
-        // Fallback to local memory check
-      }
-    }
-
-    const localCount = localState.guestCounts.get(guestKey) || 0;
-    if (localCount >= GUEST_DAILY_FREE_LIMIT) {
-      return {
-        canUseLlm: false,
-        reason: `Guest daily free limit reached (${localCount}/${GUEST_DAILY_FREE_LIMIT})`,
-      };
-    }
-
-    return { canUseLlm: true };
+  // A. Fail-Closed Founder Allowlist Gate (anonymous guest LLM access disabled)
+  if (!userId || !isAuthorizedFounderTestUser(userId)) {
+    return {
+      canUseLlm: false,
+      reason: 'Founder-only AI access restricted; anonymous guest AI access is disabled.',
+    };
   }
 
-  // B. Paid / Authenticated Tier (Pro / Agency)
+  // B. Authorized Founder / Per-User Rate & Monthly Quota Limits
   const minuteWindow = Math.floor(Date.now() / 60000);
   const rateLimitKey = `deepseek:ratelimit:user:${userId}:min:${minuteWindow}`;
   const monthKey = getUtcMonthKey();
@@ -325,7 +499,8 @@ export async function incrementUsageCounter(
   const dateKey = getUtcDateKey();
   const redis = getRedis();
 
-  if (!userId || userTier === 'FREE') {
+  void userTier;
+  if (!userId) {
     const guestKey = `deepseek:ratelimit:ip:${userIp}:${dateKey}`;
     if (redis) {
       try {
@@ -480,14 +655,39 @@ export async function verifyTurnstileToken(
 /**
  * Tier 4 & 5: Token Cost Tracking, Daily Budget & Circuit Breaker
  */
+function clampNonNegativeTokenCount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
+  return value;
+}
+
+type DeepSeekFallbackCategory =
+  | 'turnstile_rejected'
+  | 'http_error'
+  | 'empty_completion'
+  | 'validation_failed'
+  | 'timeout'
+  | 'network_error';
+
+function logFallbackDiagnostic(category: DeepSeekFallbackCategory, httpStatus?: number): void {
+  const entry: { category: DeepSeekFallbackCategory; httpStatus?: number } = { category };
+  if (typeof httpStatus === 'number' && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599) {
+    entry.httpStatus = httpStatus;
+  }
+  console.warn('[DeepSeek Fallback]', entry);
+}
+
 export function calculateDeepSeekCost(
   promptTokens: number,
   completionTokens: number,
   cacheHitTokens: number = 0
 ): number {
-  const uncachedPromptTokens = Math.max(0, promptTokens - cacheHitTokens);
-  const promptCost = (uncachedPromptTokens * 0.14 + cacheHitTokens * 0.014) / 1_000_000;
-  const completionCost = (completionTokens * 0.28) / 1_000_000;
+  const safePromptTokens = clampNonNegativeTokenCount(promptTokens);
+  // DeepSeek completion_tokens already includes reasoning_tokens; do not double-count.
+  const safeCompletionTokens = clampNonNegativeTokenCount(completionTokens);
+  const safeCacheHitTokens = Math.min(safePromptTokens, clampNonNegativeTokenCount(cacheHitTokens));
+  const uncachedPromptTokens = Math.max(0, safePromptTokens - safeCacheHitTokens);
+  const promptCost = (uncachedPromptTokens * 0.30 + safeCacheHitTokens * 0.006) / 1_000_000;
+  const completionCost = (safeCompletionTokens * 1.20) / 1_000_000;
   return Number((promptCost + completionCost).toFixed(6));
 }
 
@@ -557,11 +757,19 @@ export function setMockDailySpending(usd: number): void {
 
 export async function recordUsageTokens(
   identifier: string,
-  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; prompt_cache_hit_tokens?: number }
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    prompt_cache_hit_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+    completion_tokens_details?: { reasoning_tokens?: number };
+  }
 ): Promise<number> {
-  const promptTokens = usage?.prompt_tokens || 0;
-  const completionTokens = usage?.completion_tokens || 0;
-  const cacheHitTokens = usage?.prompt_cache_hit_tokens || 0;
+  const promptTokens = clampNonNegativeTokenCount(usage?.prompt_tokens);
+  const completionTokens = clampNonNegativeTokenCount(usage?.completion_tokens);
+  const rawCacheHit = usage?.prompt_cache_hit_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? 0;
+  const cacheHitTokens = Math.min(promptTokens, clampNonNegativeTokenCount(rawCacheHit));
   const cost = calculateDeepSeekCost(promptTokens, completionTokens, cacheHitTokens);
 
   const dateKey = getUtcDateKey();
@@ -626,6 +834,16 @@ ${condensedAstContext.split('\n').slice(0, 15).join('\n')}
 export async function generateDeepSeekContext(
   options: DeepSeekAnalysisOptions
 ): Promise<DeepSeekAnalysisResult> {
+  // 0. Fail-Closed Founder Authorization Gate (before usage checks, Turnstile, cache reads, Redis/disk, or LLM fetch)
+  if (!isAuthorizedFounderTestUser(options.userId)) {
+    return {
+      content: generateLocalFallbackContext(options.condensedAstContext, options),
+      engine: 'local',
+      cached: false,
+      reason: 'Founder-only AI access restricted',
+    };
+  }
+
   // 1. Check Circuit Breaker, Budget Caps, and User Rate Limits
   const limitCheck = await checkUsageLimits(options.userId, options.userIp, options.userTier);
   if (!limitCheck.canUseLlm) {
@@ -637,11 +855,12 @@ export async function generateDeepSeekContext(
     };
   }
 
-  // Optional Turnstile Bot Check on Guest Users
-  if (!options.userId || options.userTier === 'FREE') {
+  // Optional Turnstile Bot Check on non-founder / guest paths (verified founders exempt from FREE-tier Turnstile trap)
+  if ((!options.userId || options.userTier === 'FREE') && !isAuthorizedFounderTestUser(options.userId)) {
     if (process.env.CLOUDFLARE_TURNSTILE_SECRET_KEY) {
       const turnstile = await verifyTurnstileToken(options.turnstileToken, options.userIp);
       if (!turnstile.valid) {
+        logFallbackDiagnostic('turnstile_rejected');
         return {
           content: generateLocalFallbackContext(options.condensedAstContext, options),
           engine: 'local',
@@ -715,6 +934,7 @@ export async function generateDeepSeekContext(
       },
       body: JSON.stringify({
         model: DEEPSEEK_MODEL,
+        thinking: { type: 'disabled' },
         messages: [
           { role: 'system', content: STATIC_SYSTEM_PROMPT_PREFIX },
           {
@@ -735,6 +955,7 @@ export async function generateDeepSeekContext(
         localState.circuitBreakerTrippedAt = Date.now();
         localState.circuitBreakerReason = `Circuit breaker tripped after 3 consecutive DeepSeek HTTP ${response.status} errors`;
       }
+      logFallbackDiagnostic('http_error', response.status);
       return {
         content: generateLocalFallbackContext(options.condensedAstContext, options),
         engine: 'local',
@@ -744,9 +965,10 @@ export async function generateDeepSeekContext(
     }
 
     const data = await response.json();
-    const resultText = data.choices?.[0]?.message?.content;
+    const resultText = data?.choices?.[0]?.message?.content;
 
-    if (!resultText) {
+    if (typeof resultText !== 'string' || !resultText) {
+      logFallbackDiagnostic('empty_completion', response.status);
       return {
         content: generateLocalFallbackContext(options.condensedAstContext, options),
         engine: 'local',
@@ -762,20 +984,37 @@ export async function generateDeepSeekContext(
     const costUsd = await recordUsageTokens(options.userId || options.userIp, data.usage);
     await incrementUsageCounter(options.userId, options.userIp, options.userTier);
 
-    const finalResult: DeepSeekAnalysisResult = {
+    const candidateResult: DeepSeekAnalysisResult = {
       content: resultText,
       engine: 'deepseek',
       cached: false,
       tokensUsed: {
-        promptTokens: data.usage?.prompt_tokens || 0,
-        completionTokens: data.usage?.completion_tokens || 0,
-        totalTokens: data.usage?.total_tokens || 0,
+        promptTokens: clampNonNegativeTokenCount(data.usage?.prompt_tokens),
+        completionTokens: clampNonNegativeTokenCount(data.usage?.completion_tokens),
+        totalTokens: clampNonNegativeTokenCount(data.usage?.total_tokens),
       },
       costUsd,
     };
 
-    // 5. Cache Result for 24 Hours
-    await cacheLlmOutput(options.repoOwner, options.repoName, options.commitSha, finalResult);
+    const sanitizedResult = sanitizeDeepSeekCacheEntry(candidateResult);
+    if (!sanitizedResult.ok) {
+      logFallbackDiagnostic('validation_failed');
+      return {
+        content: generateLocalFallbackContext(options.condensedAstContext, options),
+        engine: 'local',
+        cached: false,
+        reason: 'DeepSeek completion failed cache security validation',
+      };
+    }
+
+    const finalResult = sanitizedResult.value;
+
+    // 5. Cache Result for 24 Hours (isolated so cache failures never trip the circuit breaker)
+    try {
+      await cacheLlmOutput(options.repoOwner, options.repoName, options.commitSha, finalResult);
+    } catch {
+      // Non-fatal: valid sanitized response is still returned
+    }
 
     return finalResult;
   } catch (error: unknown) {
@@ -786,7 +1025,7 @@ export async function generateDeepSeekContext(
       localState.circuitBreakerReason = 'Circuit breaker tripped due to consecutive network failures';
     }
     const isAbort = error instanceof Error && error.name === 'AbortError';
-    console.error('[DeepSeek] Request failed:', isAbort ? 'timeout (18s)' : error);
+    logFallbackDiagnostic(isAbort ? 'timeout' : 'network_error');
     return {
       content: generateLocalFallbackContext(options.condensedAstContext, options),
       engine: 'local',

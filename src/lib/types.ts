@@ -20,10 +20,23 @@ export type RepositoryArchetype =
   | 'LIBRARY_SDK'
   | 'CLI_TOOL'
   | 'CMS_PLUGIN'
-  | 'FRAMEWORK_INFRA';
+  | 'FRAMEWORK_INFRA'
+  | 'UNKNOWN';
 
 export interface AnalyzedCodebaseOutputs {
-  framework: 'Next.js' | 'WordPress' | 'Laravel' | 'Generic';
+  framework:
+    | 'Next.js'
+    | 'WordPress'
+    | 'Laravel'
+    | 'FastAPI'
+    | 'Django'
+    | 'Flask'
+    | 'Python'
+    | 'Go'
+    | 'Rust'
+    | 'Node.js'
+    | 'Generic'
+    | 'Unknown';
   archetype?: RepositoryArchetype;
   onboarding: {
     claudeMd: string;

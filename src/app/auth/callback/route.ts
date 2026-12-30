@@ -1,9 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { createProject, getUserProjects } from '@/lib/db';
-import { validateRepoCreationLimit } from '@/lib/entitlements';
-import { isValidGitHubOwner, isValidGitHubRepo, parseGitHubUrl, sanitizeRedirectPath } from '@/lib/github';
+import { isValidGitHubOwner, isValidGitHubRepo, sanitizeRedirectPath } from '@/lib/github';
 import { APP_HOST, APP_ORIGIN } from '@/lib/config';
+
+const SAFE_OAUTH_ERROR_MAP = new Map<string, string>([
+  ['access_denied', 'access_denied'],
+  ['invalid_request', 'invalid_request'],
+  ['unauthorized_client', 'unauthorized_client'],
+  ['server_error', 'server_error'],
+  ['temporarily_unavailable', 'temporarily_unavailable'],
+]);
+
+const DEFAULT_OAUTH_ERROR_CODE = 'Could not authenticate with GitHub';
+const ENCODED_SEPARATOR_REGEX = /%(?:2f|5c)/i;
 
 function resolveSafeRedirectOrigin(request: Request): string {
   if (process.env.NODE_ENV === 'development') {
@@ -23,62 +32,90 @@ function resolveSafeRedirectOrigin(request: Request): string {
   return APP_ORIGIN;
 }
 
+function sanitizeSafeNextPath(rawNext: string | null | undefined): string {
+  if (!rawNext || typeof rawNext !== 'string') return '/dashboard';
+  const pathOnly = rawNext.split(/[?#]/, 1)[0] || '';
+  if (ENCODED_SEPARATOR_REGEX.test(pathOnly)) return '/dashboard';
+  return sanitizeRedirectPath(rawNext, '/dashboard');
+}
+
+function mapInboundOAuthError(rawError: string | null): string {
+  if (!rawError) return DEFAULT_OAUTH_ERROR_CODE;
+  const normalized = rawError.trim().toLowerCase();
+  return SAFE_OAUTH_ERROR_MAP.get(normalized) ?? DEFAULT_OAUTH_ERROR_CODE;
+}
+
+function buildLoginErrorUrl(
+  origin: string,
+  errorCode: string,
+  safeNext: string,
+  validPair: { owner: string; repo: string } | null
+): string {
+  const url = new URL('/auth/login', origin);
+  url.searchParams.set('error', errorCode);
+  if (safeNext && safeNext !== '/dashboard') {
+    url.searchParams.set('next', safeNext);
+  }
+  if (validPair) {
+    url.searchParams.set('save_owner', validPair.owner);
+    url.searchParams.set('save_repo', validPair.repo);
+  }
+  return url.toString();
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const code = searchParams.get('code');
-  const rawNext = searchParams.get('next');
-  const saveOwner = searchParams.get('save_owner');
-  const saveRepo = searchParams.get('save_repo');
+  const code = searchParams.get('code')?.trim() || '';
+  const rawNext = searchParams.get('next') ?? searchParams.get('redirect');
+  const rawInboundError = searchParams.get('error');
+  const rawOwner = searchParams.get('save_owner')?.trim() || '';
+  const rawRepo = searchParams.get('save_repo')?.trim() || '';
 
-  // Enforce safe relative path: single leading '/', reject '//', schemes, or backslashes
-  let safeNext = sanitizeRedirectPath(rawNext, '/dashboard');
-
+  // Enforce safe relative path: single leading '/', reject '//', schemes, backslashes, encoded separators
+  const safeNext = sanitizeSafeNextPath(rawNext);
   const redirectOrigin = resolveSafeRedirectOrigin(request);
 
-  if (code) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      // Auto-save repository for guest on their first sign-up / login (strictly validated)
-      if (isValidGitHubOwner(saveOwner) && isValidGitHubRepo(saveRepo)) {
-        try {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (user) {
-            const repoUrl = `https://github.com/${saveOwner}/${saveRepo}`;
-            const canonicalKey = `${saveOwner}/${saveRepo}`.toLowerCase();
-            const existingProjects = await getUserProjects(user.id);
-            const duplicate = existingProjects.find((p) => {
-              const parsed = parseGitHubUrl(p.repo_url);
-              return parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === canonicalKey;
-            });
-            if (duplicate?.id) {
-              safeNext = `/dashboard/${duplicate.id}`;
-            } else {
-              const limitCheck = await validateRepoCreationLimit(user.id);
-              if (limitCheck.allowed) {
-                const slug = `${saveRepo}-${Math.random().toString(36).substring(2, 7)}`.toLowerCase();
-                const project = await createProject({
-                  user_id: user.id,
-                  repo_name: `${saveOwner}/${saveRepo}`,
-                  repo_url: repoUrl,
-                  slug,
-                  status: 'analyzing',
-                });
-                if (project?.id) {
-                  safeNext = `/dashboard/${project.id}`;
-                }
-              }
-            }
-          }
-        } catch (saveErr) {
-          console.warn('Could not auto-save guest workspace upon OAuth callback:', saveErr);
-        }
-      }
+  // Strictly validate optional guest-save repository pair; never drop partial/invalid/blank params silently
+  const hasAnySaveParam = searchParams.has('save_owner') || searchParams.has('save_repo');
+  const hasValidSavePair = isValidGitHubOwner(rawOwner) && isValidGitHubRepo(rawRepo);
+  const validPair = hasValidSavePair ? { owner: rawOwner, repo: rawRepo } : null;
 
-      return NextResponse.redirect(`${redirectOrigin}${safeNext}`);
-    }
+  // Never reflect untrusted error_description; map inbound OAuth errors to allowlisted codes only
+  if (rawInboundError) {
+    const safeErrorCode = mapInboundOAuthError(rawInboundError);
+    return NextResponse.redirect(buildLoginErrorUrl(redirectOrigin, safeErrorCode, safeNext, validPair));
   }
 
-  // Return the user to an error page with instructions
-  return NextResponse.redirect(`${redirectOrigin}/auth/login?error=Could+not+authenticate+with+GitHub`);
+  if (!code) {
+    return NextResponse.redirect(buildLoginErrorUrl(redirectOrigin, DEFAULT_OAUTH_ERROR_CODE, safeNext, validPair));
+  }
+
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) {
+      return NextResponse.redirect(buildLoginErrorUrl(redirectOrigin, DEFAULT_OAUTH_ERROR_CODE, safeNext, validPair));
+    }
+  } catch (err) {
+    console.error('[Auth Callback] Session exchange error:', err instanceof Error ? err.name : 'unknown_error');
+    return NextResponse.redirect(buildLoginErrorUrl(redirectOrigin, 'server_error', safeNext, validPair));
+  }
+
+  // Thin zero-write callback: never writes to DB, never calls createAdminClient(), never runs analysis.
+  // Hand off validated save intent to the dashboard for explicit authenticated POST confirmation.
+  if (validPair) {
+    const confirmUrl = new URL('/dashboard', redirectOrigin);
+    confirmUrl.searchParams.set('save_status', 'confirm_save');
+    confirmUrl.searchParams.set('save_owner', validPair.owner);
+    confirmUrl.searchParams.set('save_repo', validPair.repo);
+    return NextResponse.redirect(confirmUrl.toString());
+  }
+
+  if (hasAnySaveParam) {
+    const invalidUrl = new URL('/dashboard', redirectOrigin);
+    invalidUrl.searchParams.set('save_status', 'invalid_repo');
+    return NextResponse.redirect(invalidUrl.toString());
+  }
+
+  return NextResponse.redirect(`${redirectOrigin}${safeNext}`);
 }

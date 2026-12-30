@@ -12,6 +12,10 @@ import { buildUniversalLlmPrimer } from '@/lib/primer';
 import { parseGitHubUrl, fetchGitHubRepoDetails } from '@/lib/github';
 import { analyzeCodebase } from '@/lib/analyzer/engine';
 import { sanitizeSecrets } from '@/lib/sanitizer/engine';
+import {
+  L2CacheSanitizationError,
+  sanitizeAnalysisResultForL2Cache,
+} from '@/lib/sanitizer/l2CacheSanitizer';
 import { getUpstashRedis } from '@/lib/redis';
 import { APP_ORIGIN } from '@/lib/config';
 import { MemoryCategory, RepositoryAnalysisResult } from '@/lib/types';
@@ -452,13 +456,28 @@ export async function POST(req: NextRequest) {
               licenseSpdx: repoInfo.licenseSpdx || undefined,
               monetizableOutputs,
             };
-            await saveL2CachedAnalysis(parsedResolved.owner, parsedResolved.repo, computed).catch(() => {});
-            return computed;
+            const sanitizedRes = sanitizeAnalysisResultForL2Cache(computed);
+            if (!sanitizedRes.ok) {
+              throw new L2CacheSanitizationError(sanitizedRes.reason, sanitizedRes.message);
+            }
+            await saveL2CachedAnalysis(parsedResolved.owner, parsedResolved.repo, sanitizedRes.value).catch(() => {});
+            return sanitizedRes.value;
           })();
           inFlightRepoFetches.set(flightKey, pending);
-          pending.finally(() => inFlightRepoFetches.delete(flightKey));
+          pending.finally(() => inFlightRepoFetches.delete(flightKey)).catch(() => {});
         }
-        analysisResult = await pending;
+        try {
+          analysisResult = await pending;
+        } catch (fetchErr) {
+          if (fetchErr instanceof L2CacheSanitizationError) {
+            console.warn('[MCP Endpoint] Refused unsafe computed context:', { reason: fetchErr.reason });
+            return jsonRpcResult(rpcId, {
+              isError: true,
+              content: [{ type: 'text', text: 'Repository context could not be safely sanitized.' }],
+            });
+          }
+          throw fetchErr;
+        }
       }
 
       const memories = await getProjectMemoriesDb(userId, resolvedKey, { useAdmin: true, limit: 25 });

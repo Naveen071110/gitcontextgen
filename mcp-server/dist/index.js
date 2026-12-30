@@ -335,9 +335,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 if (!isGitHubUrl(targetPath) && analysis.manifest?.dependencies) {
                     try {
                         const repoId = normalizeRepoId(targetPath);
-                        const topDeps = Object.entries(analysis.manifest.dependencies).slice(0, 5);
-                        for (const [dep, ver] of topDeps) {
-                            autoCaptureDependencyUpdate(repoId, dep, String(ver), targetPath).catch(() => { });
+                        const topDeps = analysis.manifest.dependencies.slice(0, 5);
+                        for (const dep of topDeps) {
+                            autoCaptureDependencyUpdate(repoId, dep, 'declared', targetPath).catch(() => { });
                         }
                     }
                     catch { }

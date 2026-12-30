@@ -6,7 +6,7 @@ The **GitContextGen MCP Server** connects MCP-compatible AI agents (Claude Code,
 **Local stdio mode is free and requires no license key.**
 
 ## Requirements
-- **Node.js >= 22.0.0** (recommended for native `node:sqlite` driver; falls back to atomic JSON storage at `.gitcontextgen/memory.json` if `node:sqlite` is unavailable)
+- **Node.js >= 22.12.0** (required by `commander@15` and supports the native `node:sqlite` driver; falls back to atomic JSON storage at `.gitcontextgen/memory.json` if `node:sqlite` is unavailable)
 - Optional environment variables:
   - `GITHUB_TOKEN` / `GH_TOKEN`: raises GitHub API limits when analyzing public GitHub URLs
   - `GITCONTEXTGEN_URL`: overrides the default API base URL (`https://gitcontextgen.com`) if an optional license key is configured

@@ -1,4 +1,11 @@
-name: Release & Distribution Pipeline
+name: Release & Distribution Pipeline (npm-Only)
+
+# Safe npm-only CLI release pipeline:
+# - Tag pushes (v*.*.*) run full validation and upload ONE verified npm tarball artifact ONLY.
+# - Normal manual dispatch also defaults to validation-only (publish_npm=false).
+# - Publishing requires BOTH workflow_dispatch AND inputs.publish_npm == true AND approval in the "npm-release" GitHub Environment.
+# - Standalone pkg binaries and automatic GitHub Releases are intentionally disabled in this workflow.
+#   scripts/build-binaries.mjs and mcp-server/package.json "build:binary" remain inactive on disk for future work.
 
 on:
   push:
@@ -7,34 +14,136 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Manual release tag (e.g. v1.0.2)'
+        description: 'Target release tag matching mcp-server/package.json (e.g. vX.Y.Z or vX.Y.Z-beta.1)'
+        required: true
+        type: string
+      publish_npm:
+        description: 'Explicitly publish the verified tarball to npm (requires npm-release environment approval)'
         required: false
-        default: 'v1.0.2'
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
+  contents: read
 
 jobs:
-  pre-flight-security-gate:
-    name: Security & Verification Pre-Flight
+  pre-flight-and-pack:
+    name: Pre-Flight Security, Test Gates & Verified Tarball
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      target_tag: ${{ steps.tag_check.outputs.target_tag }}
+      source_commit: ${{ steps.tag_check.outputs.source_commit }}
+      package_name: ${{ steps.tag_check.outputs.package_name }}
+      package_version: ${{ steps.tag_check.outputs.package_version }}
+      tarball_name: ${{ steps.artifact.outputs.tarball_name }}
+      tarball_sha256: ${{ steps.artifact.outputs.tarball_sha256 }}
+      artifact_name: ${{ steps.artifact.outputs.artifact_name }}
+
     steps:
-      - name: Checkout Repository
+      - name: Guard Workflow-Definition Ref & Validate Target Tag Format
+        id: pre_checkout
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [ "$REF_TYPE" != "tag" ]; then
+              echo "::error::Invalid push trigger: expected a Git tag ref (got ref_type='$REF_TYPE')."
+              exit 1
+            fi
+            TARGET_TAG="$REF_NAME"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -z "$DEFAULT_BRANCH" ]; then
+              echo "::error::Unable to determine repository default branch from GitHub Actions context."
+              exit 1
+            fi
+            if [ "$REF_TYPE" != "branch" ] || [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+              echo "::error::Untrusted workflow-definition ref: manual dispatch must run from default branch '$DEFAULT_BRANCH' (got ${REF_TYPE}: '$REF_NAME')."
+              exit 1
+            fi
+            TARGET_TAG="${INPUT_TAG_NAME}"
+          else
+            echo "::error::Unsupported event: '$EVENT_NAME'."
+            exit 1
+          fi
+
+          if [ -z "$TARGET_TAG" ]; then
+            echo "::error::Invalid tag format: target release tag is empty or ambiguous."
+            exit 1
+          fi
+
+          if ! [[ "$TARGET_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid tag format: '$TARGET_TAG'. Expected vX.Y.Z or vX.Y.Z-prerelease."
+            exit 1
+          fi
+
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "Pre-checkout guard passed for event='$EVENT_NAME', target_tag='$TARGET_TAG'."
+
+      - name: Checkout Exact Release Tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.pre_checkout.outputs.target_tag) || github.ref }}
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: 'npm'
+
+      - name: Verify Tag Exists, Matches HEAD & Matches mcp-server/package.json
+        id: tag_check
+        env:
+          TARGET_TAG: ${{ steps.pre_checkout.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TARGET_TAG" ] || ! [[ "$TARGET_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid tag format: '$TARGET_TAG'. Expected vX.Y.Z or vX.Y.Z-prerelease."
+            exit 1
+          fi
+
+          if ! git show-ref --verify --quiet "refs/tags/${TARGET_TAG}"; then
+            echo "::error::Missing tag: 'refs/tags/${TARGET_TAG}' does not exist locally after checkout."
+            exit 1
+          fi
+
+          if ! TAG_COMMIT="$(git rev-parse --verify "refs/tags/${TARGET_TAG}^{commit}")"; then
+            echo "::error::Unresolvable tag: could not resolve peeled commit for 'refs/tags/${TARGET_TAG}'."
+            exit 1
+          fi
+
+          HEAD_COMMIT="$(git rev-parse HEAD)"
+          if [ "$HEAD_COMMIT" != "$TAG_COMMIT" ]; then
+            echo "::error::Tag/HEAD commit mismatch: checked-out HEAD '$HEAD_COMMIT' does not match tag '$TARGET_TAG' commit '$TAG_COMMIT'."
+            exit 1
+          fi
+
+          PKG_NAME="$(node -p "require('./mcp-server/package.json').name")"
+          PKG_VERSION="$(node -p "require('./mcp-server/package.json').version")"
+          EXPECTED_TAG="v${PKG_VERSION}"
+
+          if [ "$TARGET_TAG" != "$EXPECTED_TAG" ]; then
+            echo "::error::Package-version mismatch: target tag '$TARGET_TAG' does not match mcp-server/package.json version '$PKG_VERSION' at commit '$HEAD_COMMIT' (expected '$EXPECTED_TAG')."
+            exit 1
+          fi
+
+          echo "target_tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$HEAD_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "package_name=$PKG_NAME" >> "$GITHUB_OUTPUT"
+          echo "package_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Verified $PKG_NAME@$PKG_VERSION matches tag '$TARGET_TAG' at exact commit '$HEAD_COMMIT'."
 
       - name: Install Root Dependencies
         run: npm ci
@@ -47,132 +156,134 @@ jobs:
         working-directory: ./mcp-server
         run: npm run build
 
+      - name: Root TypeScript Check
+        run: npx tsc --noEmit
+
+      - name: Root Automated Test Suite
+        env:
+          NODE_ENV: test
+        run: npm test
+
       - name: Rule Portability & Cursor Frontmatter Audit
         run: npm run lint:rules
 
       - name: MCP Stdio Protocol & Caching Verification
         run: npm run verify:mcp
 
-      - name: CLI Packaging & Mock Distribution Test
-        run: npm run test:cli
-
-  compile-binaries:
-    name: Standalone Binary Compilation (macOS, Linux, Windows)
-    needs: pre-flight-security-gate
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install MCP Server Dependencies
-        working-directory: ./mcp-server
-        run: npm ci
-
-      - name: Compile TypeScript CLI & Server
-        working-directory: ./mcp-server
-        run: npm run build
-
-      - name: Ensure Executable Permissions & Shebang
+      - name: Persistent 11-Tool MCP Stdio Regression Test
         run: |
-          chmod +x ./mcp-server/dist/bin/cli.js
-          head -n 1 ./mcp-server/dist/bin/cli.js
+          set -euo pipefail
+          if [ ! -f "scripts/verify-mcp-stdio-11tools.mjs" ]; then
+            echo "::error::Required test script scripts/verify-mcp-stdio-11tools.mjs is missing (ensure it is committed before running this workflow)."
+            exit 1
+          fi
+          node scripts/verify-mcp-stdio-11tools.mjs
 
-      - name: Compile Single-File Executables via pkg
-        working-directory: ./mcp-server
+      - name: Isolated npm-Pack Distribution Test & Retain Verified Tarball
+        id: artifact
+        env:
+          EXPECTED_PKG_NAME: ${{ steps.tag_check.outputs.package_name }}
+          EXPECTED_PKG_VERSION: ${{ steps.tag_check.outputs.package_version }}
         run: |
-          mkdir -p ../binaries
-          npx --yes @yao-pkg/pkg dist/bin/cli.js \
-            --targets node18-linux-x64,node18-macos-x64,node18-win-x64 \
-            --output ../binaries/gitcontextgen
+          set -euo pipefail
+          OUT_DIR="${RUNNER_TEMP}/gcg-verified-tarball"
+          TARBALL_NAME="gitcontextgen-core-${EXPECTED_PKG_VERSION}.tgz"
+          TARBALL_PATH="${OUT_DIR}/${TARBALL_NAME}"
+          ARTIFACT_NAME="gitcontextgen-core-${EXPECTED_PKG_VERSION}-tarball"
 
-      - name: Verify Compiled Binaries
-        run: |
-          ls -la binaries/
-          # Normalize filenames
-          mv binaries/gitcontextgen-linux-x64 binaries/gitcontextgen-linux || mv binaries/gitcontextgen-linux binaries/gitcontextgen-linux || true
-          mv binaries/gitcontextgen-macos-x64 binaries/gitcontextgen-macos || mv binaries/gitcontextgen-macos binaries/gitcontextgen-macos || true
-          mv binaries/gitcontextgen-win-x64.exe binaries/gitcontextgen-win.exe || mv binaries/gitcontextgen-win.exe binaries/gitcontextgen-win.exe || true
-          ls -la binaries/
+          mkdir -p "$OUT_DIR"
+          GCG_CLI_TARBALL_OUTPUT="$TARBALL_PATH" npm run test:cli
 
-      - name: Upload Binary Artifacts
+          if [ ! -s "$TARBALL_PATH" ]; then
+            echo "::error::Verified tarball missing or empty at $TARBALL_PATH"
+            exit 1
+          fi
+
+          ARCHIVE_NAME="$(tar -xOzf "$TARBALL_PATH" package/package.json | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.name);")"
+          ARCHIVE_VERSION="$(tar -xOzf "$TARBALL_PATH" package/package.json | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.version);")"
+          if [ "$ARCHIVE_NAME" != "$EXPECTED_PKG_NAME" ] || [ "$ARCHIVE_VERSION" != "$EXPECTED_PKG_VERSION" ]; then
+            echo "::error::Tarball metadata mismatch: got ${ARCHIVE_NAME}@${ARCHIVE_VERSION}, expected ${EXPECTED_PKG_NAME}@${EXPECTED_PKG_VERSION}"
+            exit 1
+          fi
+
+          TARBALL_BYTES="$(wc -c < "$TARBALL_PATH" | tr -d ' ')"
+          TARBALL_SHA256="$(sha256sum "$TARBALL_PATH" | awk '{print $1}')"
+
+          echo "tarball_name=$TARBALL_NAME" >> "$GITHUB_OUTPUT"
+          echo "tarball_path=$TARBALL_PATH" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha256=$TARBALL_SHA256" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "Verified artifact: $TARBALL_NAME ($TARBALL_BYTES bytes, sha256=$TARBALL_SHA256)"
+
+      - name: Upload Verified npm Tarball Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: standalone-binaries
-          path: binaries/*
+          name: ${{ steps.artifact.outputs.artifact_name }}
+          path: ${{ steps.artifact.outputs.tarball_path }}
+          if-no-files-found: error
+          retention-days: 14
 
   publish-npm:
-    name: Publish to npm Public Registry
-    needs: pre-flight-security-gate
+    name: Publish Verified Tarball to npm (Explicit Opt-In)
+    needs: pre-flight-and-pack
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_npm == true }}
+    environment: npm-release
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+    permissions:
+      contents: read
 
-      - name: Setup Node.js 22
+    steps:
+      - name: Setup Node.js 22 (npm registry)
         uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install MCP Dependencies & Build
-        working-directory: ./mcp-server
-        run: |
-          npm ci
-          npm run build
-
-      - name: Publish @gitcontextgen/core to npm
-        working-directory: ./mcp-server
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            npm publish --access public
-          else
-            echo "⚠️ NPM_TOKEN secret not configured. Skipping live publish, running dry-run."
-            npm publish --dry-run
-          fi
-
-  create-github-release:
-    name: Create GitHub Release & Upload Assets
-    needs: [compile-binaries, publish-npm]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download Standalone Binaries
+      - name: Download Verified Tarball Artifact
         uses: actions/download-artifact@v4
         with:
-          name: standalone-binaries
-          path: binaries
+          name: ${{ needs.pre-flight-and-pack.outputs.artifact_name }}
+          path: verified-tarball
 
-      - name: Extract Release Tag
-        id: vars
-        run: |
-          TAG="${{ github.ref_name }}"
-          if [ -z "$TAG" ] || [ "$TAG" = "main" ]; then
-            TAG="${{ github.event.inputs.tag_name || 'v1.0.1' }}"
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: GitContextGen ${{ steps.vars.outputs.tag }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-          files: |
-            binaries/gitcontextgen-linux*
-            binaries/gitcontextgen-macos*
-            binaries/gitcontextgen-win*
+      - name: Verify Downloaded Tarball Integrity
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARBALL_NAME: ${{ needs.pre-flight-and-pack.outputs.tarball_name }}
+          EXPECTED_SHA256: ${{ needs.pre-flight-and-pack.outputs.tarball_sha256 }}
+          EXPECTED_PKG_NAME: ${{ needs.pre-flight-and-pack.outputs.package_name }}
+          EXPECTED_PKG_VERSION: ${{ needs.pre-flight-and-pack.outputs.package_version }}
+          SOURCE_COMMIT: ${{ needs.pre-flight-and-pack.outputs.source_commit }}
+          TARGET_TAG: ${{ needs.pre-flight-and-pack.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          TARBALL_PATH="verified-tarball/${TARBALL_NAME}"
+          if [ ! -s "$TARBALL_PATH" ]; then
+            echo "::error::Downloaded tarball missing or empty at $TARBALL_PATH"
+            exit 1
+          fi
+
+          ACTUAL_SHA256="$(sha256sum "$TARBALL_PATH" | awk '{print $1}')"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::SHA-256 mismatch for $TARBALL_PATH (expected $EXPECTED_SHA256, got $ACTUAL_SHA256)"
+            exit 1
+          fi
+
+          ARCHIVE_NAME="$(tar -xOzf "$TARBALL_PATH" package/package.json | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.name);")"
+          ARCHIVE_VERSION="$(tar -xOzf "$TARBALL_PATH" package/package.json | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.version);")"
+          if [ "$ARCHIVE_NAME" != "$EXPECTED_PKG_NAME" ] || [ "$ARCHIVE_VERSION" != "$EXPECTED_PKG_VERSION" ]; then
+            echo "::error::Tarball metadata mismatch before publish: got ${ARCHIVE_NAME}@${ARCHIVE_VERSION}, expected ${EXPECTED_PKG_NAME}@${EXPECTED_PKG_VERSION}"
+            exit 1
+          fi
+
+          echo "Verified downloaded tarball integrity: $TARBALL_NAME from tag '$TARGET_TAG' (commit=$SOURCE_COMMIT, sha256=$ACTUAL_SHA256)"
+
+      - name: Publish Verified Tarball to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL_NAME: ${{ needs.pre-flight-and-pack.outputs.tarball_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::error::NPM_TOKEN secret is not configured in the npm-release environment. Aborting publication safely."
+            exit 1
+          fi
+          npm publish --access public "verified-tarball/${TARBALL_NAME}"

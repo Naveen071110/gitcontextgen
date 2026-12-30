@@ -66,7 +66,7 @@ interface DatabaseDriver {
 export declare function closeMemoryStore(dbPath?: string): void;
 export declare function closeAllMemoryStores(): void;
 /**
- * Initializes the SQLite agent_memories table and indexes
+ * Initializes the SQLite agent_memories table and indexes once per resolved dbPath
  */
 export declare function initMemoryStore(repoPath?: string): Promise<DatabaseDriver>;
 /**

@@ -70,21 +70,69 @@ export function getMemoryDbPath(repoPath = process.cwd()) {
         return path.join(getGlobalMemoryDirectory(), 'memory.db');
     }
 }
-// Cache drivers per dbPath so a long-lived multi-repo process never cross-writes
-// one repo's memory into another repo's database file.
+const MAX_CACHED_STORES = 64;
 const cachedDrivers = new Map();
+const initializedPaths = new Set();
+const inFlightInitializations = new Map();
+/**
+ * Normalizes a database path without touching the filesystem (safe for paths
+ * that do not exist yet). Lowercases on Windows where NTFS paths are
+ * case-insensitive. Known limitation: symlink/junction aliases are not
+ * dereferenced via realpathSync.
+ */
+function resolveCanonicalDbPath(dbPath) {
+    const resolved = path.resolve(dbPath);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+function touchDriver(resolvedPath, driver) {
+    cachedDrivers.delete(resolvedPath);
+    cachedDrivers.set(resolvedPath, driver);
+}
+function evictOldestStoreIfFull(incomingPath) {
+    if (cachedDrivers.has(incomingPath))
+        return;
+    while (cachedDrivers.size >= MAX_CACHED_STORES) {
+        let victim;
+        for (const candidate of cachedDrivers.keys()) {
+            if (candidate !== incomingPath && !inFlightInitializations.has(candidate)) {
+                victim = candidate;
+                break;
+            }
+        }
+        if (!victim)
+            break;
+        const d = cachedDrivers.get(victim);
+        try {
+            d?.close?.();
+        }
+        catch { }
+        cachedDrivers.delete(victim);
+        initializedPaths.delete(victim);
+    }
+}
 export function closeMemoryStore(dbPath) {
     if (dbPath) {
-        const d = cachedDrivers.get(dbPath);
+        const resolvedPath = resolveCanonicalDbPath(dbPath);
+        const inflight = inFlightInitializations.get(resolvedPath);
+        if (inflight) {
+            inflight.cancelled = true;
+            inFlightInitializations.delete(resolvedPath);
+        }
+        const d = cachedDrivers.get(resolvedPath);
         if (d) {
             try {
                 d.close?.();
             }
             catch { }
-            cachedDrivers.delete(dbPath);
+            cachedDrivers.delete(resolvedPath);
         }
+        initializedPaths.delete(resolvedPath);
         return;
     }
+    for (const inflight of inFlightInitializations.values()) {
+        inflight.cancelled = true;
+    }
+    inFlightInitializations.clear();
     for (const [k, d] of cachedDrivers.entries()) {
         try {
             d.close?.();
@@ -92,6 +140,7 @@ export function closeMemoryStore(dbPath) {
         catch { }
         cachedDrivers.delete(k);
     }
+    initializedPaths.clear();
 }
 export function closeAllMemoryStores() {
     closeMemoryStore();
@@ -99,41 +148,79 @@ export function closeAllMemoryStores() {
 process.once('exit', () => {
     closeAllMemoryStores();
 });
-async function getDatabaseDriver(dbPath) {
-    const cached = cachedDrivers.get(dbPath);
-    if (cached)
-        return cached;
+async function getDatabaseDriver(dbPath, isCancelled) {
+    const resolvedPath = resolveCanonicalDbPath(dbPath);
+    const cached = cachedDrivers.get(resolvedPath);
+    if (cached) {
+        touchDriver(resolvedPath, cached);
+        return { driver: cached, created: false };
+    }
+    let sqliteModule = null;
     try {
         // Dynamically import node:sqlite for Node 22+ ESM
         // @ts-expect-error node:sqlite types are unavailable in this Node.js version's @types set
-        const { DatabaseSync } = await import('node:sqlite');
-        const db = new DatabaseSync(dbPath);
-        const driver = {
-            engine: 'node:sqlite',
-            exec: (sql) => db.exec(sql),
-            run: (sql, params) => {
-                const stmt = db.prepare(sql);
-                stmt.run(...params);
-            },
-            query: (sql, params) => {
-                const stmt = db.prepare(sql);
-                return stmt.all(...params);
-            },
-            close: () => {
-                try {
-                    db.close();
-                }
-                catch { }
-            },
-        };
-        cachedDrivers.set(dbPath, driver);
-        return driver;
+        sqliteModule = await import('node:sqlite');
     }
     catch {
         // node:sqlite not available
     }
+    if (isCancelled?.()) {
+        throw new Error('Memory store was closed during initialization.');
+    }
+    // Re-check cache after await in case another caller populated it synchronously
+    const cachedAfterImport = cachedDrivers.get(resolvedPath);
+    if (cachedAfterImport) {
+        touchDriver(resolvedPath, cachedAfterImport);
+        return { driver: cachedAfterImport, created: false };
+    }
+    if (sqliteModule?.DatabaseSync) {
+        let db = null;
+        try {
+            db = new sqliteModule.DatabaseSync(resolvedPath);
+            const driver = {
+                engine: 'node:sqlite',
+                exec: (sql) => db.exec(sql),
+                run: (sql, params) => {
+                    const stmt = db.prepare(sql);
+                    stmt.run(...params);
+                },
+                query: (sql, params) => {
+                    const stmt = db.prepare(sql);
+                    return stmt.all(...params);
+                },
+                close: () => {
+                    try {
+                        db.close();
+                    }
+                    catch { }
+                },
+            };
+            if (isCancelled?.()) {
+                driver.close?.();
+                throw new Error('Memory store was closed during initialization.');
+            }
+            return { driver, created: true };
+        }
+        catch (err) {
+            if (isCancelled?.()) {
+                try {
+                    db?.close?.();
+                }
+                catch { }
+                throw err;
+            }
+            try {
+                db?.close?.();
+            }
+            catch { }
+            // Fall through to JSON fallback when DatabaseSync fails to open
+        }
+    }
+    if (isCancelled?.()) {
+        throw new Error('Memory store was closed during initialization.');
+    }
     // Resilient atomic JSON store fallback
-    const jsonPath = dbPath.replace(/\.db$/, '.json');
+    const jsonPath = resolvedPath.replace(/\.db$/, '.json');
     const writeJsonAtomic = (memories) => {
         const dir = path.dirname(jsonPath);
         if (!fs.existsSync(dir))
@@ -200,51 +287,142 @@ async function getDatabaseDriver(dbPath) {
         },
         close: () => { },
     };
-    cachedDrivers.set(dbPath, driver);
-    return driver;
+    return { driver, created: true };
 }
 /**
- * Initializes the SQLite agent_memories table and indexes
+ * Initializes the SQLite agent_memories table and indexes once per resolved dbPath
  */
 export async function initMemoryStore(repoPath = process.cwd()) {
-    const dbPath = getMemoryDbPath(repoPath);
-    const driver = await getDatabaseDriver(dbPath);
-    driver.exec(`
-    CREATE TABLE IF NOT EXISTS agent_memories (
-      id TEXT PRIMARY KEY,
-      repo_id TEXT NOT NULL,
-      session_id TEXT,
-      category TEXT NOT NULL,
-      memory_type TEXT,
-      topic TEXT NOT NULL,
-      content TEXT NOT NULL,
-      tags TEXT,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      commit_sha TEXT,
-      source_agent TEXT DEFAULT 'mcp_client'
-    );
+    // Fast-path: skip fs.existsSync/mkdirSync and DDL when this dbPath is already initialized
+    const candidatePath = resolveCanonicalDbPath(path.join(path.resolve(repoPath), '.gitcontextgen', 'memory.db'));
+    if (initializedPaths.has(candidatePath)) {
+        const existing = cachedDrivers.get(candidatePath);
+        if (existing) {
+            touchDriver(candidatePath, existing);
+            return existing;
+        }
+        initializedPaths.delete(candidatePath);
+    }
+    const resolvedPath = resolveCanonicalDbPath(getMemoryDbPath(repoPath));
+    if (initializedPaths.has(resolvedPath)) {
+        const existing = cachedDrivers.get(resolvedPath);
+        if (existing) {
+            touchDriver(resolvedPath, existing);
+            return existing;
+        }
+        initializedPaths.delete(resolvedPath);
+    }
+    const pending = inFlightInitializations.get(resolvedPath);
+    if (pending && !pending.cancelled)
+        return pending.promise;
+    const entry = { promise: undefined, cancelled: false };
+    const initPromise = (async () => {
+        let openedDriver = null;
+        let ownsDriver = false;
+        try {
+            const result = await getDatabaseDriver(resolvedPath, () => entry.cancelled);
+            openedDriver = result.driver;
+            ownsDriver = result.created;
+            if (entry.cancelled) {
+                if (ownsDriver) {
+                    try {
+                        openedDriver.close?.();
+                    }
+                    catch { }
+                }
+                throw new Error('Memory store was closed during initialization.');
+            }
+            if (initializedPaths.has(resolvedPath)) {
+                const current = cachedDrivers.get(resolvedPath);
+                if (current && current !== openedDriver) {
+                    if (ownsDriver) {
+                        try {
+                            openedDriver.close?.();
+                        }
+                        catch { }
+                    }
+                    touchDriver(resolvedPath, current);
+                    return current;
+                }
+                touchDriver(resolvedPath, openedDriver);
+                return openedDriver;
+            }
+            // Single synchronous critical section: DDL -> cancel check -> evict -> cache -> mark initialized.
+            // Guarantees cachedDrivers and initializedPaths stay identical and strictly <= MAX_CACHED_STORES
+            // even across 65+ simultaneous cold opens resolving in the same microtask turn.
+            openedDriver.exec(`
+        CREATE TABLE IF NOT EXISTS agent_memories (
+          id TEXT PRIMARY KEY,
+          repo_id TEXT NOT NULL,
+          session_id TEXT,
+          category TEXT NOT NULL,
+          memory_type TEXT,
+          topic TEXT NOT NULL,
+          content TEXT NOT NULL,
+          tags TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          commit_sha TEXT,
+          source_agent TEXT DEFAULT 'mcp_client'
+        );
 
-    CREATE INDEX IF NOT EXISTS idx_repo_category ON agent_memories(repo_id, category);
-    CREATE INDEX IF NOT EXISTS idx_repo_topic ON agent_memories(repo_id, topic);
-  `);
-    try {
-        driver.exec('ALTER TABLE agent_memories ADD COLUMN session_id TEXT;');
-    }
-    catch { }
-    try {
-        driver.exec('ALTER TABLE agent_memories ADD COLUMN memory_type TEXT;');
-    }
-    catch { }
-    try {
-        driver.exec('ALTER TABLE agent_memories ADD COLUMN tags TEXT;');
-    }
-    catch { }
-    try {
-        driver.exec('ALTER TABLE agent_memories ADD COLUMN commit_sha TEXT;');
-    }
-    catch { }
-    return driver;
+        CREATE INDEX IF NOT EXISTS idx_repo_category ON agent_memories(repo_id, category);
+        CREATE INDEX IF NOT EXISTS idx_repo_topic ON agent_memories(repo_id, topic);
+      `);
+            try {
+                openedDriver.exec('ALTER TABLE agent_memories ADD COLUMN session_id TEXT;');
+            }
+            catch { }
+            try {
+                openedDriver.exec('ALTER TABLE agent_memories ADD COLUMN memory_type TEXT;');
+            }
+            catch { }
+            try {
+                openedDriver.exec('ALTER TABLE agent_memories ADD COLUMN tags TEXT;');
+            }
+            catch { }
+            try {
+                openedDriver.exec('ALTER TABLE agent_memories ADD COLUMN commit_sha TEXT;');
+            }
+            catch { }
+            if (entry.cancelled) {
+                if (ownsDriver) {
+                    try {
+                        openedDriver.close?.();
+                    }
+                    catch { }
+                }
+                throw new Error('Memory store was closed during initialization.');
+            }
+            evictOldestStoreIfFull(resolvedPath);
+            cachedDrivers.set(resolvedPath, openedDriver);
+            initializedPaths.add(resolvedPath);
+            return openedDriver;
+        }
+        catch (err) {
+            if (ownsDriver && openedDriver) {
+                try {
+                    openedDriver.close?.();
+                }
+                catch { }
+                if (cachedDrivers.get(resolvedPath) === openedDriver) {
+                    cachedDrivers.delete(resolvedPath);
+                }
+            }
+            if (!entry.cancelled) {
+                initializedPaths.delete(resolvedPath);
+            }
+            throw err;
+        }
+        finally {
+            if (inFlightInitializations.get(resolvedPath) === entry) {
+                inFlightInitializations.delete(resolvedPath);
+            }
+        }
+    })();
+    entry.promise = initPromise;
+    inFlightInitializations.set(resolvedPath, entry);
+    return initPromise;
 }
 /**
  * Explicit Memory Capture: Stores an architectural decision or convention into .gitcontextgen/memory.db
@@ -300,7 +478,6 @@ export async function rememberMemory(input, repoPath = process.cwd()) {
  * Updates an existing memory record strictly scoped to repo_id
  */
 export async function updateMemory(id, updates, repoId, repoPath = process.cwd()) {
-    const driver = await initMemoryStore(repoPath);
     const canonicalRepoId = repoId || normalizeRepoId(repoPath);
     const existing = (await recallMemories({ repo_id: canonicalRepoId, limit: 50 }, repoPath)).find((m) => m.id === id);
     if (!existing)
@@ -309,6 +486,9 @@ export async function updateMemory(id, updates, repoId, repoPath = process.cwd()
     const nextContent = sanitizeMcpText(updates.content ?? existing.content);
     const nextCategory = updates.category ?? existing.category;
     const updatedAt = new Date().toISOString();
+    // Re-acquire driver immediately before the synchronous UPDATE so an eviction
+    // or closeMemoryStore() during the preceding await cannot yield a closed handle.
+    const driver = await initMemoryStore(repoPath);
     driver.run('UPDATE agent_memories SET topic = ?, content = ?, category = ?, updated_at = ? WHERE id = ? AND repo_id = ?', [nextTopic, nextContent, nextCategory, updatedAt, id, canonicalRepoId]);
     return true;
 }

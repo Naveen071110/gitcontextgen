@@ -33,6 +33,14 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 6rem;
+  scroll-padding-bottom: 10rem;
+}
+
+@media (min-width: 640px) {
+  html {
+    scroll-padding-bottom: 7.5rem;
+  }
 }
 
 body {

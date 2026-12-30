@@ -19,19 +19,103 @@ export default function StickyCTA({ repoUrl, contextMarkdown, mermaidArchitectur
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    const handleScroll = () => {
-      const scrolledPastHero = window.scrollY > 300;
-      const nearFooter =
-        document.documentElement.scrollHeight - (window.scrollY + window.innerHeight) < 260;
-      setIsVisible(scrolledPastHero && !nearFooter);
+    let activeWorkspaceEl: Element | null = null;
+    let isWorkspaceIntersecting: boolean | null = null;
+    let rafId: number | null = null;
+
+    const getViewportHeight = () => window.visualViewport?.height ?? window.innerHeight;
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const latestEntry = entries[entries.length - 1];
+              if (!latestEntry || latestEntry.target !== activeWorkspaceEl) return;
+              isWorkspaceIntersecting = latestEntry.isIntersecting;
+              updateVisibility();
+            },
+            { threshold: 0 }
+          )
+        : null;
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            scheduleUpdate();
+          })
+        : null;
+
+    const syncWorkspaceObservers = (workspaceEl: Element | null) => {
+      if (workspaceEl === activeWorkspaceEl) return;
+      if (activeWorkspaceEl) {
+        intersectionObserver?.unobserve(activeWorkspaceEl);
+        resizeObserver?.unobserve(activeWorkspaceEl);
+      }
+      activeWorkspaceEl = workspaceEl;
+      isWorkspaceIntersecting = null;
+      if (activeWorkspaceEl) {
+        intersectionObserver?.observe(activeWorkspaceEl);
+        resizeObserver?.observe(activeWorkspaceEl);
+      }
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleScroll, { passive: true });
-    handleScroll();
+    const updateVisibility = () => {
+      const viewportHeight = getViewportHeight();
+      const scrolledPastHero = window.scrollY > 300;
+      const nearFooter =
+        document.documentElement.scrollHeight - (window.scrollY + viewportHeight) < 260;
+      const workspaceEl = document.querySelector('[data-workspace-active="true"]');
+      syncWorkspaceObservers(workspaceEl);
+
+      const rectVisible = workspaceEl
+        ? (() => {
+            const rect = workspaceEl.getBoundingClientRect();
+            return rect.top < viewportHeight && rect.bottom > 0;
+          })()
+        : false;
+      const workspaceVisible = rectVisible || Boolean(isWorkspaceIntersecting);
+      const nextVisible = scrolledPastHero && !nearFooter && !workspaceVisible;
+      setIsVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    };
+
+    const scheduleUpdate = () => {
+      updateVisibility();
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          updateVisibility();
+        });
+      }
+    };
+
+    const mutationObserver = new MutationObserver(() => {
+      scheduleUpdate();
+    });
+    mutationObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-workspace-active'],
+      subtree: true,
+    });
+    resizeObserver?.observe(document.documentElement);
+
+    const visualViewport = window.visualViewport;
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate, { passive: true });
+    visualViewport?.addEventListener('resize', scheduleUpdate, { passive: true });
+    visualViewport?.addEventListener('scroll', scheduleUpdate, { passive: true });
+    updateVisibility();
+
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      mutationObserver.disconnect();
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      window.removeEventListener('scroll', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      visualViewport?.removeEventListener('resize', scheduleUpdate);
+      visualViewport?.removeEventListener('scroll', scheduleUpdate);
     };
   }, []);
 

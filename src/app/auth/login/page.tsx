@@ -1,40 +1,62 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import { Zap, ArrowRight, ShieldCheck, CheckCircle2, Lock } from 'lucide-react';
+import { Zap, ArrowRight, CheckCircle2, Lock } from 'lucide-react';
 import { GithubIcon } from '@/components/icons/Github';
 import { createClient } from '@/lib/supabase/client';
+import {
+  buildAuthCallbackUrl,
+  buildAuthSwitchHref,
+  mapOAuthClientError,
+  mapSafeAuthError,
+} from '@/components/authUxUtils';
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [signupHref, setSignupHref] = useState('/auth/signup');
+
+  useEffect(() => {
+    const search = window.location.search;
+    setSignupHref(buildAuthSwitchHref('/auth/signup', search));
+    const safeError = mapSafeAuthError(search);
+    if (safeError) {
+      setError(safeError);
+    }
+
+    const handlePageShow = () => {
+      setIsLoading(false);
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
 
   const handleGithubLogin = async () => {
+    if (isLoading) return;
     setIsLoading(true);
     setError(null);
     try {
       const supabase = createClient();
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const callbackUrl = new URL(`${origin}/auth/callback`);
-      if (params) {
-        if (params.get('next')) callbackUrl.searchParams.set('next', params.get('next')!);
-        if (params.get('save_owner')) callbackUrl.searchParams.set('save_owner', params.get('save_owner')!);
-        if (params.get('save_repo')) callbackUrl.searchParams.set('save_repo', params.get('save_repo')!);
-      }
-      const { error } = await supabase.auth.signInWithOAuth({
+      const origin = window.location.origin;
+      const redirectTo = buildAuthCallbackUrl(origin, window.location.search);
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'github',
         options: {
           scopes: 'read:user',
-          redirectTo: callbackUrl.toString(),
+          redirectTo,
         },
       });
-      if (error) setError(error.message);
-    } catch (err: any) {
-      setError(err?.message || 'GitHub authentication failed.');
+      if (oauthError) {
+        setError(mapOAuthClientError(oauthError, 'GitHub authentication could not be started. Please try again.'));
+        setIsLoading(false);
+      }
+    } catch (err: unknown) {
+      setError(mapOAuthClientError(err, 'GitHub authentication failed. Please try again.'));
       setIsLoading(false);
     }
   };
@@ -58,7 +80,10 @@ export default function LoginPage() {
 
           {/* Error Banner */}
           {error && (
-            <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs font-mono leading-relaxed">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-300 text-xs font-mono leading-relaxed"
+            >
               {error}
             </div>
           )}
@@ -68,7 +93,7 @@ export default function LoginPage() {
             type="button"
             onClick={handleGithubLogin}
             disabled={isLoading}
-            className="w-full py-4 bg-white hover:bg-slate-200 text-black font-extrabold text-xs sm:text-sm rounded-xl transition-all duration-200 flex items-center justify-center gap-3 cursor-pointer shadow-xl shadow-white/10 hover:scale-[1.01] active:scale-[0.99] font-mono group"
+            className="w-full py-4 bg-white hover:bg-slate-200 disabled:opacity-60 disabled:cursor-not-allowed text-black font-extrabold text-xs sm:text-sm rounded-xl transition-all duration-200 flex items-center justify-center gap-3 cursor-pointer shadow-xl shadow-white/10 hover:scale-[1.01] active:scale-[0.99] font-mono group"
           >
             <GithubIcon className="w-5 h-5 text-black shrink-0 group-hover:scale-110 transition-transform" />
             {isLoading ? 'Redirecting to GitHub...' : 'Continue with GitHub'}
@@ -93,7 +118,7 @@ export default function LoginPage() {
 
           <div className="pt-2 text-center text-xs text-slate-500 font-mono">
             New to GitContextGen?{' '}
-            <Link href="/auth/signup" className="text-cyan-400 hover:text-cyan-300 font-bold underline cursor-pointer">
+            <Link href={signupHref} className="text-cyan-400 hover:text-cyan-300 font-bold underline cursor-pointer">
               Create an Account
             </Link>
           </div>

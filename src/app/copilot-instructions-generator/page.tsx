@@ -99,7 +99,7 @@ Framework: Next.js App Router & Tailwind CSS.
           href="/?format=copilot"
           className="inline-flex items-center gap-2.5 px-8 py-4 rounded-xl bg-white text-black font-bold text-sm hover:opacity-90 transition-opacity shadow-2xl"
         >
-          Generate Copilot Instructions in Free Sandbox <ArrowRight className="w-4 h-4" />
+          Explore Copilot Instructions Generator <ArrowRight className="w-4 h-4" />
         </Link>
       </main>
 

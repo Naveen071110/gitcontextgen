@@ -7,6 +7,32 @@ import { buildUniversalLlmPrimer } from '@/lib/primer';
 import MermaidDiagram from '@/components/MermaidDiagram';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import CodeViewer from '@/components/CodeViewer';
+import {
+  applyDraftEdit,
+  buildDocumentDraftKey,
+  buildHeredocCommand,
+  countDraftsForScope,
+  getAuthoritativeContent,
+  getSafeDownloadFilename,
+  resetDraftKey,
+  resetDraftsForScope,
+} from '@/components/codeViewerState';
+import {
+  buildCopilotInstructions,
+  condenseToMinimal,
+  estimateTokens,
+  getMinimalTokenMetrics,
+  parseCursorRuleFrontmatter,
+} from '@/components/workspaceContentUtils';
+import {
+  getSelectedCommitSha,
+  getSelectedEngineMode,
+  getSelectedFileTreeInfo,
+  getSelectedRepoUrl,
+  getSelectedVulnerabilityStatus,
+  resolveSelectedAnalysisView,
+  type SnapshotViewMode,
+} from '@/components/selectedAnalysis';
 import McpExplorerSandbox, { McpUpgradePlaceholder } from '@/components/McpExplorerSandbox';
 import { GithubIcon } from '@/components/icons/Github';
 import { downloadFileInventoryCsv, downloadClientHandoffCsv } from '@/lib/export/csvExporter';
@@ -65,6 +91,7 @@ export interface RepoWorkspaceViewProps {
   result: RepositoryAnalysisResult;
   previousResult?: RepositoryAnalysisResult | null;
   isGuest?: boolean;
+  isStaticSample?: boolean;
   onSave?: () => Promise<void> | void;
   isSaved?: boolean;
   onReSync?: () => void;
@@ -74,6 +101,36 @@ export interface RepoWorkspaceViewProps {
   memories?: ProjectMemory[];
   onAddMemory?: (payload: { topic: string; category: MemoryCategory; content: string }) => Promise<void> | void;
   onDeleteMemory?: (memoryId: string) => Promise<void> | void;
+}
+
+export interface GuestBannerConfig {
+  heading: string;
+  description: string;
+  ctaLabel: string;
+  href: string;
+}
+
+export function getGuestBannerConfig(
+  isStaticSample: boolean,
+  owner: string,
+  repo: string
+): GuestBannerConfig {
+  if (isStaticSample) {
+    return {
+      heading: 'Illustrative Static Sample Preview',
+      description:
+        'This preview uses curated sample data — no live repository was analyzed or saved. Sign in with GitHub to access your workspace when authorized.',
+      ctaLabel: 'Sign in with GitHub',
+      href: '/auth/login?next=/',
+    };
+  }
+  return {
+    heading: 'Save this Workspace & Sync Live',
+    description:
+      'Sign in with GitHub to save this analyzed repository to your dashboard and review its generated context files.',
+    ctaLabel: 'Sign in to Save Repository',
+    href: `/auth/login?save_owner=${encodeURIComponent(owner)}&save_repo=${encodeURIComponent(repo)}&next=/dashboard`,
+  };
 }
 
 export type WorkspaceTabType = 'overview' | 'context' | 'rules' | 'mcp' | 'graph' | 'handoff';
@@ -127,7 +184,25 @@ export const ARCHETYPE_BADGES: Record<string, { label: string; icon: string; bad
     badgeClass: 'border-orange-500/40 bg-orange-500/15 text-orange-300 shadow-sm shadow-orange-500/10',
     title: 'Infrastructure, orchestration, or system engine',
   },
+  UNKNOWN: {
+    label: 'UNKNOWN',
+    icon: '❓',
+    badgeClass: 'border-zinc-500/40 bg-zinc-500/15 text-zinc-300 shadow-sm shadow-zinc-500/10',
+    title: 'Insufficient evidence to classify repository archetype',
+  },
 };
+
+export function resolveArchetypeBadge(archetype?: string): {
+  label: string;
+  icon: string;
+  badgeClass: string;
+  title: string;
+} {
+  if (archetype && Object.prototype.hasOwnProperty.call(ARCHETYPE_BADGES, archetype)) {
+    return ARCHETYPE_BADGES[archetype];
+  }
+  return ARCHETYPE_BADGES.UNKNOWN;
+}
 
 // Helper: format relative time
 function formatRelativeTime(isoString?: string): string {
@@ -157,77 +232,6 @@ function formatIsoDate(isoString?: string): string {
   } catch {
     return isoString;
   }
-}
-
-// Helper: token estimate (average 3.8 chars/token)
-function estimateTokens(text: string): number {
-  return Math.max(1, Math.round((text || '').length / 3.8));
-}
-
-// Helper: condense markdown to token-optimized minimal specification
-function condenseToMinimal(markdown: string): string {
-  if (!markdown) return '';
-  const lines = markdown.split('\n');
-  const kept: string[] = [];
-  let inCodeBlock = false;
-  
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const trimmed = raw.trim();
-
-    // Preserve code blocks completely (commands, scripts, configurations)
-    if (trimmed.startsWith('```')) {
-      inCodeBlock = !inCodeBlock;
-      kept.push(raw);
-      continue;
-    }
-    if (inCodeBlock) {
-      kept.push(raw);
-      continue;
-    }
-
-    // Preserve frontmatter
-    if (trimmed === '---') {
-      kept.push(raw);
-      continue;
-    }
-
-    // Keep headings (H1, H2, H3)
-    if (trimmed.startsWith('#')) {
-      kept.push(raw);
-      continue;
-    }
-
-    // Keep bullet points, checklists, numbered lists, commands, and invariants
-    if (
-      trimmed.startsWith('- [ ]') ||
-      trimmed.startsWith('- [x]') ||
-      trimmed.startsWith('* ') ||
-      trimmed.startsWith('- ') ||
-      /^\d+\.\s/.test(trimmed)
-    ) {
-      if (trimmed.length > 250) {
-        kept.push(raw.slice(0, 240) + '...');
-      } else {
-        kept.push(raw);
-      }
-      continue;
-    }
-
-    // Keep Markdown tables
-    if (trimmed.startsWith('|')) {
-      kept.push(raw);
-      continue;
-    }
-
-    // Strip long conversational paragraphs to save tokens (keep only compact lines < 100 chars)
-    if (trimmed.length > 0 && trimmed.length < 100 && !trimmed.toLowerCase().startsWith('welcome to') && !trimmed.toLowerCase().includes('automatically generated by')) {
-      kept.push(raw);
-    }
-  }
-
-  const output = kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  return `<!-- ⚡ MINIMAL CONTEXT SPECIFICATION (Token-Optimized for Low-Latency LLM Inference) -->\n\n${output}`;
 }
 
 // ============================================================================
@@ -387,6 +391,7 @@ export function detectStaleInstructions(
           if (!existsInTree && !checkedRefs.has(dedupeKey)) {
             checkedRefs.add(dedupeKey);
 
+            const indexedEntryCount = getSelectedFileTreeInfo(current.fileTreeSummary).lines.length;
             findings.push({
               id: `stale-${idCounter++}`,
               category: 'MECHANICAL_ORPHAN',
@@ -394,8 +399,8 @@ export function detectStaleInstructions(
               ruleFile: rule.name,
               targetRef: candidate,
               explanation: `Rule ${rule.name} references '${candidate}', but this file does not exist in the analyzed repository tree.`,
-              evidence: `Indexed tree contains ${currentPaths.size} AST nodes. '${candidate}' was not matched anywhere in the scanned files.${
-                isTruncated ? ' (Note: Repository exceeded the 300-node AST ceiling; path could exist in an un-scanned directory).' : ''
+              evidence: `Indexed tree contains ${indexedEntryCount} entries. '${candidate}' was not matched anywhere in the indexed tree.${
+                isTruncated ? ' (Note: Repository exceeded the 300-entry display cap; path could exist in an un-indexed directory).' : ''
               }`,
               actionSuggested: `Verify whether '${candidate}' was deleted, moved, or renamed, and update ${rule.name} accordingly.`,
             });
@@ -562,7 +567,12 @@ export function computeSnapshotComparison(
     elapsedMinutes = Math.max(0, Math.round(elapsedMs / (1000 * 60)));
   }
 
-  const vulnerabilityDelta = (current.vulnerabilityCount ?? 0) - (prior?.vulnerabilityCount ?? 0);
+  const hasCurrentVuln = typeof current.vulnerabilityCount === 'number' && !Number.isNaN(current.vulnerabilityCount);
+  const hasPriorVuln = Boolean(prior && typeof prior.vulnerabilityCount === 'number' && !Number.isNaN(prior.vulnerabilityCount));
+  const vulnerabilityDelta: number | null =
+    hasCurrentVuln && hasPriorVuln
+      ? current.vulnerabilityCount! - prior!.vulnerabilityCount!
+      : null;
 
   return {
     hasBaseline: Boolean(prior && prior.analyzedAt !== current.analyzedAt),
@@ -601,10 +611,10 @@ export function computeFreshnessState(
   if (!hasBaseline) {
     return {
       status: 'BASELINE_VERIFIED',
-      label: 'HEAD Snapshot Verified',
+      label: 'Single Session Snapshot',
       dotClass: 'bg-[#58a6ff]',
       badgeClass: 'border-[#1f6feb]/40 bg-[#1f6feb]/10 text-[#58a6ff]',
-      tooltip: 'Single verified snapshot in current session. Re-analyze to compare against newer commits.',
+      tooltip: 'Single snapshot captured in this session (not independently verified). Re-analyze to compare against newer commits.',
     };
   }
 
@@ -633,6 +643,7 @@ export default function RepoWorkspaceView({
   result,
   previousResult,
   isGuest = false,
+  isStaticSample = false,
   onSave,
   isSaved = false,
   onReSync,
@@ -655,11 +666,22 @@ export default function RepoWorkspaceView({
   }, [result]);
 
   const effectivePreviousResult = previousResult || internalPreviousResult;
-  const [activeSnapshotView, setActiveSnapshotView] = useState<'latest' | 'prior'>('latest');
+  const [activeSnapshotView, setActiveSnapshotView] = useState<SnapshotViewMode>('latest');
   const [isComparisonOpen, setIsComparisonOpen] = useState<boolean>(false);
   const [isDriftDetailsOpen, setIsDriftDetailsOpen] = useState<boolean>(false);
 
-  // Compute snapshot comparison
+  // Return to latest whenever the latest analysis changes or the prior baseline disappears.
+  useEffect(() => {
+    if (activeSnapshotView === 'prior' && !effectivePreviousResult) {
+      setActiveSnapshotView('latest');
+    }
+  }, [activeSnapshotView, effectivePreviousResult]);
+
+  useEffect(() => {
+    setActiveSnapshotView('latest');
+  }, [result]);
+
+  // Compute snapshot comparison (intentional latest-vs-prior comparison source)
   const comparisonResult = useMemo(() => {
     return computeSnapshotComparison(result, effectivePreviousResult);
   }, [result, effectivePreviousResult]);
@@ -677,11 +699,29 @@ export default function RepoWorkspaceView({
     );
   }, [comparisonResult]);
 
+  const selectedView = resolveSelectedAnalysisView({
+    latest: result,
+    previous: effectivePreviousResult,
+    view: activeSnapshotView,
+  });
   const hasBaseline = comparisonResult.hasBaseline;
-  const activeAnalysisResult = (activeSnapshotView === 'prior' && effectivePreviousResult) ? effectivePreviousResult : result;
+  // Authoritative selected analysis — every non-comparison workspace area reads exclusively from this object.
+  const selectedAnalysis = selectedView.selectedAnalysis;
+  const activeAnalysisResult = selectedAnalysis;
+  const selectedParsed = useMemo(
+    () => parseFileTreePaths(selectedAnalysis.fileTreeSummary),
+    [selectedAnalysis.fileTreeSummary]
+  );
+  const selectedTreeInfo = useMemo(
+    () => getSelectedFileTreeInfo(selectedAnalysis.fileTreeSummary),
+    [selectedAnalysis.fileTreeSummary]
+  );
+  const selectedEngineMode = getSelectedEngineMode(selectedAnalysis);
+  const selectedVulnStatus = getSelectedVulnerabilityStatus(selectedAnalysis);
+  const selectedRepoUrl = getSelectedRepoUrl(selectedAnalysis);
   const universalPrimer = useMemo(
-    () => buildUniversalLlmPrimer(activeAnalysisResult, memories),
-    [activeAnalysisResult, memories]
+    () => buildUniversalLlmPrimer(selectedAnalysis, memories),
+    [selectedAnalysis, memories]
   );
 
   const [memoryTopic, setMemoryTopic] = useState('');
@@ -726,6 +766,7 @@ export default function RepoWorkspaceView({
   };
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [exportToast, setExportToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [localEdits, setLocalEdits] = useState<Record<string, string>>({});
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -807,19 +848,26 @@ export default function RepoWorkspaceView({
 
   const handleDownloadRawJson = () => {
     try {
-      if (typeof window === 'undefined') return;
+      if (typeof window === 'undefined' || typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') {
+        triggerToast('File download is unavailable in this environment.', 'error');
+        return;
+      }
       const jsonStr = JSON.stringify(activeAnalysisResult, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
+      const safeFilename = getSafeDownloadFilename(
+        `${activeAnalysisResult.repo || 'repo'}-analysis.json`,
+        'repo-analysis.json'
+      );
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${activeAnalysisResult.repo || 'repo'}-analysis.json`;
+      link.download = safeFilename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setIsExportOpen(false);
-      triggerToast(`✅ Exported ${link.download} successfully!`);
+      triggerToast(`✅ Exported ${safeFilename} successfully!`);
     } catch (err) {
       console.error('Failed to download analysis JSON:', err);
       triggerToast(`Failed to export analysis JSON: ${err instanceof Error ? err.message : 'Unknown error'}`, 'error');
@@ -846,7 +894,7 @@ export default function RepoWorkspaceView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = filename.split('/').pop() || 'project-rules.mdc';
+    link.download = getSafeDownloadFilename(filename, 'project-rules.mdc');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -856,8 +904,8 @@ export default function RepoWorkspaceView({
   };
 
   const outputs = activeAnalysisResult.monetizableOutputs;
-  const currentArchetype = activeAnalysisResult.archetype || outputs?.archetype || 'SAAS_WEB_APP';
-  const archetypeBadge = ARCHETYPE_BADGES[currentArchetype] || ARCHETYPE_BADGES.SAAS_WEB_APP;
+  const currentArchetype = activeAnalysisResult.archetype || outputs?.archetype || 'UNKNOWN';
+  const archetypeBadge = resolveArchetypeBadge(currentArchetype);
 
   const handleCopyFolderContext = (folderPath: string, filesList: string[]) => {
     const cleanFolder = folderPath.replace(/^\[(DIR|FILE)\]\s*/, '').trim();
@@ -884,33 +932,78 @@ ${folderFiles.slice(0, 25).map(f => `- ${f.replace(/^\[(DIR|FILE)\]\s*/, '')}`).
     }
   };
 
-  // Onboarding Files (Standard vs Minimal Condensation)
+  // Onboarding Files (Standard vs Minimal Condensation) — base generated snapshots + authoritative local browser drafts
+  const draftScopeKey = `${selectedView.activeView}:${selectedAnalysis.owner}/${selectedAnalysis.repo}:${selectedAnalysis.analyzedAt || ''}`;
   const rawClaudeMd = outputs?.onboarding?.claudeMd || activeAnalysisResult.contextMarkdown || `# CLAUDE.md — ${activeAnalysisResult.repo}\n\nNo context generated.`;
   const rawAgentsMd = outputs?.onboarding?.agentsMd || `# AGENTS.md — ${activeAnalysisResult.repo}\n\nMulti-Agent Orchestration Specification\n\n- Repository: ${activeAnalysisResult.owner}/${activeAnalysisResult.repo}\n- Branch: ${activeAnalysisResult.defaultBranch}\n`;
   const minimalClaudeMd = condenseToMinimal(rawClaudeMd);
   const minimalAgentsMd = condenseToMinimal(rawAgentsMd);
-  const claudeMd = outputMode === 'minimal' ? minimalClaudeMd : rawClaudeMd;
-  const agentsMd = outputMode === 'minimal' ? minimalAgentsMd : rawAgentsMd;
+
+  const claudeStandardKey = buildDocumentDraftKey(draftScopeKey, 'claude:standard');
+  const claudeMinimalKey = buildDocumentDraftKey(draftScopeKey, 'claude:minimal');
+  const agentsStandardKey = buildDocumentDraftKey(draftScopeKey, 'agents:standard');
+  const agentsMinimalKey = buildDocumentDraftKey(draftScopeKey, 'agents:minimal');
+
+  const claudeStandardMd = getAuthoritativeContent(localEdits, claudeStandardKey, rawClaudeMd);
+  const claudeMinimalMd = getAuthoritativeContent(localEdits, claudeMinimalKey, minimalClaudeMd);
+  const agentsStandardMd = getAuthoritativeContent(localEdits, agentsStandardKey, rawAgentsMd);
+  const agentsMinimalMd = getAuthoritativeContent(localEdits, agentsMinimalKey, minimalAgentsMd);
+
+  const claudeBaseMd = outputMode === 'minimal' ? minimalClaudeMd : rawClaudeMd;
+  const agentsBaseMd = outputMode === 'minimal' ? minimalAgentsMd : rawAgentsMd;
+  const activeClaudeDocKey = outputMode === 'minimal' ? claudeMinimalKey : claudeStandardKey;
+  const activeAgentsDocKey = outputMode === 'minimal' ? agentsMinimalKey : agentsStandardKey;
+
+  const claudeMd = outputMode === 'minimal' ? claudeMinimalMd : claudeStandardMd;
+  const agentsMd = outputMode === 'minimal' ? agentsMinimalMd : agentsStandardMd;
   const devCommands = outputs?.onboarding?.devCommands || ['npm run dev', 'npm run build', 'npm test', 'npx tsc --noEmit'];
 
-  const activeOnboardingRaw = onboardingType === 'claude' ? rawClaudeMd : rawAgentsMd;
-  const activeOnboardingMinimal = onboardingType === 'claude' ? minimalClaudeMd : minimalAgentsMd;
+  const activeOnboardingRaw = onboardingType === 'claude' ? claudeStandardMd : agentsStandardMd;
+  const activeOnboardingMinimal = onboardingType === 'claude' ? claudeMinimalMd : agentsMinimalMd;
+  const activeOnboardingBaseContent = onboardingType === 'claude' ? claudeBaseMd : agentsBaseMd;
   const activeOnboardingContent = outputMode === 'minimal' ? activeOnboardingMinimal : activeOnboardingRaw;
+  const activeOnboardingDocKey = onboardingType === 'claude' ? activeClaudeDocKey : activeAgentsDocKey;
 
-  // Commit SHA Resolution (supports backend commitSha if present, falls back gracefully)
-  const commitSha = (activeAnalysisResult as any).commitSha || (activeAnalysisResult as any).commit_sha || (activeAnalysisResult as any).headCommit || null;
+  const isClaudeModified = claudeMd !== claudeBaseMd;
+  const isAgentsModified = agentsMd !== agentsBaseMd;
 
-  // Cursor Rules (.mdc)
-  const cursorRules = outputs?.cursorRules && outputs.cursorRules.length > 0
-    ? outputs.cursorRules
-    : [
-        {
-          filename: '.cursor/rules/project-rules.mdc',
-          content: `---\ndescription: ${activeAnalysisResult.repo} Architecture & Rule Invariants\nglobs: *\nalwaysApply: true\n---\n\n# Project Rules\nEnforce clean TypeScript types and verify route parameters.\n`,
-          framework: outputs?.framework || 'General',
-        },
-      ];
-  const activeCursorRule = cursorRules[selectedRuleIndex] || cursorRules[0];
+  // Commit SHA Resolution (reads strictly from selectedAnalysis)
+  const commitSha = getSelectedCommitSha(selectedAnalysis);
+
+  // Cursor Rules (.mdc) — never fabricate generic TypeScript rules when analysis returned none
+  const cursorRules = useMemo(
+    () => (outputs?.cursorRules && outputs.cursorRules.length > 0 ? outputs.cursorRules : []),
+    [outputs]
+  );
+  const activeCursorRule = cursorRules[selectedRuleIndex] || cursorRules[0] || null;
+  const activeCursorRuleDocKey = activeCursorRule
+    ? buildDocumentDraftKey(draftScopeKey, `cursor:${activeCursorRule.filename}`)
+    : '';
+  const activeCursorRuleContent = activeCursorRule
+    ? getAuthoritativeContent(localEdits, activeCursorRuleDocKey, activeCursorRule.content)
+    : '';
+  const isActiveCursorRuleModified = activeCursorRule
+    ? activeCursorRuleContent !== activeCursorRule.content
+    : false;
+  const activeCursorFrontmatter = activeCursorRule
+    ? parseCursorRuleFrontmatter(activeCursorRuleContent)
+    : null;
+  const minimalMetrics = getMinimalTokenMetrics(activeOnboardingRaw, activeOnboardingMinimal);
+
+  const modifiedDocCount = countDraftsForScope(localEdits, draftScopeKey);
+  const hasLocalEdits = modifiedDocCount > 0;
+
+  const handleUpdateLocalDraft = (docKey: string, nextContent: string, baseContent: string) => {
+    setLocalEdits((prev) => applyDraftEdit(prev, docKey, nextContent, baseContent));
+  };
+
+  const handleResetLocalDraft = (docKey: string) => {
+    setLocalEdits((prev) => resetDraftKey(prev, docKey));
+  };
+
+  const handleResetAllLocalEdits = () => {
+    setLocalEdits((prev) => resetDraftsForScope(prev, draftScopeKey));
+  };
 
   // Architecture AST
   const mermaidGraph = outputs?.architecture?.mermaidGraph || activeAnalysisResult.mermaidArchitecture;
@@ -921,24 +1014,22 @@ ${folderFiles.slice(0, 25).map(f => `- ${f.replace(/^\[(DIR|FILE)\]\s*/, '')}`).
   const clientReport = {
     summary: outputs?.clientHandoffReport?.summary || `Technical updates, code structure optimizations, and API integrations for ${activeAnalysisResult.repo}.`,
     categories: {
-      newFeatures: (rawCategories.newFeatures || ['Initialized verified codebase map and AST intelligence engine.', 'Configured multi-agent prompt isolation for parallel development.']) as string[],
-      securityMaintenance: (rawCategories.securityMaintenance || ['Audited dependency vulnerabilities and confirmed package boundaries.', 'Redacted API secrets and locked down environment configurations.']) as string[],
-      uxImprovements: (rawCategories.userExperience || rawCategories.uxImprovements || ['Streamlined client-side component architectures for optimal bundle delivery.']) as string[],
+      newFeatures: (rawCategories.newFeatures || []) as string[],
+      securityMaintenance: (rawCategories.securityMaintenance || []) as string[],
+      uxImprovements: (rawCategories.userExperience || rawCategories.uxImprovements || []) as string[],
     },
   };
 
   // Shareable Markdown Summary (Priority 3: Feature 2)
   const shareableMarkdownSummary = useMemo(() => {
     const rawCats = (outputs?.clientHandoffReport?.categories as any) || {};
-    const features = (rawCats.newFeatures || ['Initialized verified codebase map and AST intelligence engine.', 'Configured multi-agent prompt isolation for parallel development.']) as string[];
-    const security = (rawCats.securityMaintenance || ['Audited dependency vulnerabilities and confirmed package boundaries.', 'Redacted API secrets and locked down environment configurations.']) as string[];
-    const ux = (rawCats.userExperience || rawCats.uxImprovements || ['Streamlined client-side component architectures for optimal bundle delivery.']) as string[];
-    const fileCount = comparisonResult.currentParsed.fileCount;
-    const dirCount = comparisonResult.currentParsed.dirCount;
-    const isTruncated = comparisonResult.currentParsed.isTruncated;
-    const vulnText = (activeAnalysisResult.vulnerabilityCount ?? 0) === 0
-      ? '0 advisories reported (via OSV.dev dependency audit)'
-      : `${activeAnalysisResult.vulnerabilityCount} advisory/advisories reported (${activeAnalysisResult.criticalVulnerabilityCount ?? 0} critical)`;
+    const features = (rawCats.newFeatures || []) as string[];
+    const security = (rawCats.securityMaintenance || []) as string[];
+    const ux = (rawCats.userExperience || rawCats.uxImprovements || []) as string[];
+    const fileCount = selectedParsed.fileCount;
+    const dirCount = selectedParsed.dirCount;
+    const isTruncated = selectedParsed.isTruncated;
+    const vulnText = selectedVulnStatus.summaryText;
 
     return `# 🏛️ Repository Executive Handoff: ${activeAnalysisResult.owner}/${activeAnalysisResult.repo}
 
@@ -959,35 +1050,35 @@ ${clientReport.summary}
 - **Framework & Runtime**: ${outputs?.framework || 'Standard Framework'}
 - **Codebase Inventory**: ${fileCount} examined files across ${dirCount} directories${isTruncated ? ' (300-node AST ceiling reached)' : ''}
 - **Dependency Security**: ${vulnText}
-- **Secret Redaction**: 7-class heuristic regex scan applied (Stripe, AWS, GitHub, OpenAI, Anthropic, Private Keys, SSH)
+- **Secret Redaction**: 16-rule best-effort heuristic regex scan applied on README.md + 1 parsed manifest (Stripe, AWS, GitHub Token/PAT, Anthropic, OpenAI, AI/Secret Key, Google API Key, Slack, Resend, Dodo, JWT, Private Key Block, SSH Key, Env Assignment, Config Secret Field)
 
 ---
 
 ## 3. Commercial & Engineering Progress
 ### 🚀 New Features & Capabilities
-${features.map(f => `- ${f}`).join('\n')}
+${features.length > 0 ? features.map(f => `- ${f}`).join('\n') : '- No commit-derived entries reported in this analysis.'}
 
 ### 🛡️ Security & Infrastructure Stability
-${security.map(s => `- ${s}`).join('\n')}
+${security.length > 0 ? security.map(s => `- ${s}`).join('\n') : '- No commit-derived entries reported in this analysis.'}
 
 ### ✨ User Experience & Interface Polish
-${ux.map(u => `- ${u}`).join('\n')}
+${ux.length > 0 ? ux.map(u => `- ${u}`).join('\n') : '- No commit-derived entries reported in this analysis.'}
 
 ---
 
 ## 4. Generated AI Configuration Deliverables
 - **CLAUDE.md**: Standard & minimal instruction protocols for Claude Code CLI (~${estimateTokens(rawClaudeMd)} tokens)
 - **AGENTS.md**: Multi-agent swarms coordination manifest (~${estimateTokens(rawAgentsMd)} tokens)
-- **Cursor Rules**: ${cursorRules.length} rule file(s) under .cursor/rules/ with alwaysApply: true frontmatter
+- **Cursor Rules**: ${cursorRules.length} rule file(s) under .cursor/rules/ (generated frontmatter; not dynamically validated)
 - **Visual Architecture**: Mermaid.js dependency graph with Kroki vector bridge
-- **Executive Workbook**: 5-tab Excel (.xlsx) report with formulas and 2x3 KPI stat grid
+- **Executive Workbook**: 5-tab Excel (.xlsx) report with static values and 2x3 KPI summary grid (no Excel formulas)
 
 ---
 
-## 5. Engineering Invariants & Verified Commands
-${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 ? `Verified Dev Scripts:\n${outputs.onboarding.devCommands.map(c => `- \`${c}\``).join('\n')}\n` : ''}
-- Anti-Hallucination Protocol: Mandatory verification before finalizing code edits
-- Mutex Multi-Agent Guard: Atomic locking for concurrent agent sessions
+## 5. Engineering Invariants & Extracted Commands (Not Executed)
+${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 ? `Extracted / Listed Scripts (Not Executed):\n${outputs.onboarding.devCommands.map(c => `- \`${c}\``).join('\n')}\n` : ''}
+- Anti-Hallucination Protocol: Generated guidance encouraging verification before finalizing code edits
+- Multi-Agent Lock Note: Atomic locking applies only to the standalone local CLI, not web analysis
 
 ---
 
@@ -995,9 +1086,9 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
 - **Ingestion Mode**: GitHub REST API tree extraction with a 500KB per-file ceiling.
 - **Excluded Categories**: Standard vendor trees (node_modules, dist, .next) bypassed to prevent server exhaustion.
 - **Verification Basis**: Static AST inspection. Does not execute code or access private local workstations.
-- **Commit SHA**: Evaluated against remote HEAD (${activeAnalysisResult.defaultBranch || 'main'}). Root payload does not expose explicit commit SHA.
+- **Commit SHA**: ${commitSha ? `${commitSha.slice(0, 7)} (from analysis snapshot)` : `Not reported by this analysis (HEAD on ${activeAnalysisResult.defaultBranch || 'main'})`}.
 `;
-  }, [activeAnalysisResult, outputs, clientReport, currentArchetype, archetypeBadge, comparisonResult, rawClaudeMd, rawAgentsMd, cursorRules]);
+  }, [activeAnalysisResult, outputs, clientReport, currentArchetype, archetypeBadge, selectedParsed, selectedVulnStatus, rawClaudeMd, rawAgentsMd, cursorRules, commitSha]);
 
   // MCP JSON Presets
   const mcpClaudeJson = JSON.stringify(
@@ -1020,7 +1111,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
           command: 'npx',
           args: ['-y', '@gitcontextgen/core', 'mcp'],
           env: {
-            REPO_NAME: result.repo,
+            REPO_NAME: selectedAnalysis.repo,
           },
         },
       },
@@ -1029,13 +1120,12 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
     2
   );
 
-  // Filtered File Tree
-  const fileTreeLines = (result.fileTreeSummary || '').split('\n').filter(Boolean);
-  const examinedFiles = fileTreeLines.filter(line => line.startsWith('[FILE]'));
-  const examinedDirs = fileTreeLines.filter(line => line.startsWith('[DIR]'));
-  const truncationLine = fileTreeLines.find(line => line.toLowerCase().includes('more files'));
-  const isTreeTruncated = !!truncationLine;
-  const truncatedFilesCount = truncationLine ? (truncationLine.match(/\d+/) ? parseInt(truncationLine.match(/\d+/)![0], 10) : null) : 0;
+  // Filtered File Tree (strictly from selectedAnalysis — never leaks latest tree into Prior Baseline)
+  const fileTreeLines = selectedTreeInfo.lines;
+  const examinedFiles = selectedTreeInfo.examinedFiles;
+  const examinedDirs = selectedTreeInfo.examinedDirs;
+  const isTreeTruncated = selectedTreeInfo.isTruncated;
+  const truncatedFilesCount = selectedTreeInfo.truncatedFilesCount;
   const filteredFiles = fileSearch.trim()
     ? fileTreeLines.filter(f => f.toLowerCase().includes(fileSearch.toLowerCase()))
     : fileTreeLines.slice(0, 40);
@@ -1054,7 +1144,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
   const detectedExistingFile = onboardingType === 'claude' ? existingClaudeFile : existingAgentsFile;
   const detectedFileName = onboardingType === 'claude' ? 'CLAUDE.md' : 'AGENTS.md';
 
-  // Verified Commands from AST & manifest (devCommands defined above)
+  // Extracted / heuristic fallback commands (not executed)
   const installCmd = devCommands.find(c => c.includes('install') || c.includes('add') || c.includes('cargo build') || c.includes('pip install')) ||
     (fileTreeLines.some(f => f.includes('pnpm-lock')) ? 'pnpm install' :
      fileTreeLines.some(f => f.includes('yarn.lock')) ? 'yarn install' :
@@ -1102,10 +1192,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
     })
     .slice(0, 6);
 
-  // Copilot instructions & Windsurf rules generated
-  const copilotInstructions = `# GitHub Copilot Custom Instructions for ${result.repo}\n\n## Repository Architecture\n- Archetype: ${currentArchetype}\n- Framework: ${outputs?.framework || 'Auto-Detected'}\n- Default Branch: ${result.defaultBranch || 'main'}\n\n## Mandatory Development Standards\n${outputs?.onboarding?.componentRules || '1. Enforce strict type safety and verify all inputs.\n2. Do not delete existing comments or docstrings.\n3. Verify build and tests pass before committing.'}\n\n## Verified Execution Commands\n${(devCommands.length > 0 ? devCommands : ['npm test', 'npx tsc --noEmit']).map(c => `- \`${c}\``).join('\n')}\n`;
+  // Single authoritative GitHub Copilot instructions document (shared by Tab 0 and Tab 1)
+  const copilotInstructions = buildCopilotInstructions({
+    repo: selectedAnalysis.repo,
+    archetype: currentArchetype,
+    framework: outputs?.framework,
+    defaultBranch: selectedAnalysis.defaultBranch,
+    claudeMd,
+    componentRules: outputs?.onboarding?.componentRules,
+    devCommands,
+    cursorRuleFilename: activeCursorRule?.filename || null,
+    cursorRuleContent: activeCursorRule ? activeCursorRuleContent : null,
+  });
 
-  const windsurfRules = `# Windsurf Cascade Rules for ${result.repo}\n\n# Archetype: ${currentArchetype}\n# Framework: ${outputs?.framework || 'Auto-Detected'}\n\n## Invariants\n- Always run typecheck verification after editing files.\n- Strictly preserve existing comments, docstrings, and author notes.\n- Never expose private keys, credentials, or environment secrets.\n\n## Dev Commands\n${(devCommands.length > 0 ? devCommands : ['npm run dev', 'npm test']).map(c => `- \`${c}\``).join('\n')}\n`;
+  const windsurfRules = `# Windsurf Cascade Rules for ${selectedAnalysis.repo}\n\n# Archetype: ${currentArchetype}\n# Framework: ${outputs?.framework || 'Auto-Detected'}\n\n## Invariants\n- Always run typecheck verification after editing files.\n- Strictly preserve existing comments, docstrings, and author notes.\n- Never expose private keys, credentials, or environment secrets.\n\n## Dev Commands\n${(devCommands.length > 0 ? devCommands : ['npm run dev', 'npm test']).map(c => `- \`${c}\``).join('\n')}\n`;
 
   const tabs: Array<{ id: WorkspaceTabType; label: string; icon: any; count?: number | string }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -1120,31 +1220,34 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
     <div className={`w-full bg-[#0d1117] text-[#c9d1d9] font-sans rounded-2xl border border-[#30363d] overflow-hidden shadow-2xl ${className}`}>
       
       {/* 1. Guest Minimalist Top-Banner / Growth Loop */}
-      {isGuest && (
-        <div className="p-4 sm:p-5 bg-gradient-to-r from-cyan-950/70 via-indigo-950/50 to-[#0d1117] border-b border-cyan-500/30 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0 shadow-lg shadow-cyan-500/10">
-              <Sparkles className="w-5 h-5" />
+      {isGuest && (() => {
+        const guestBanner = getGuestBannerConfig(isStaticSample, result.owner, result.repo);
+        return (
+          <div className="p-4 sm:p-5 bg-gradient-to-r from-cyan-950/70 via-indigo-950/50 to-[#0d1117] border-b border-cyan-500/30 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shrink-0 shadow-lg shadow-cyan-500/10">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  {guestBanner.heading}
+                </h4>
+                <p className="text-xs text-[#8b949e] mt-0.5 max-w-xl leading-relaxed">
+                  {guestBanner.description}
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                💡 Save this Workspace &amp; Sync Live
-              </h4>
-              <p className="text-xs text-[#8b949e] mt-0.5 max-w-xl leading-relaxed">
-                Analyze and sync your repositories on the fly. Save this codebase to your dashboard and connect our local stdio MCP server in 1-click by creating a free account.
-              </p>
-            </div>
+            <Link
+              href={guestBanner.href}
+              className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs font-mono transition-all duration-150 flex items-center justify-center gap-2 shrink-0 shadow-xl shadow-white/10 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <GithubIcon className="w-4 h-4 text-black" />
+              <span>{guestBanner.ctaLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
-          <Link
-            href={`/auth/login?save_owner=${encodeURIComponent(result.owner)}&save_repo=${encodeURIComponent(result.repo)}&next=/dashboard`}
-            className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs font-mono transition-all duration-150 flex items-center justify-center gap-2 shrink-0 shadow-xl shadow-white/10 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-          >
-            <GithubIcon className="w-4 h-4 text-black" />
-            <span>Save Repository &amp; Sign Up Free</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Historical Baseline Snapshot Warning Banner */}
       {activeSnapshotView === 'prior' && effectivePreviousResult && (
@@ -1201,15 +1304,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
             </span>
 
             <span
-              className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 flex items-center gap-1.5"
-              title="Persistent Agent Memory Engine Active (.gitcontextgen/memory.db)"
+              className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-[#30363d] bg-[#21262d] text-[#8b949e] flex items-center gap-1.5"
+              title="Local SQLite memory (.gitcontextgen/memory.db) runs in the standalone CLI/MCP server, not in this browser view."
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              🧠 SQLite Memory Active
+              Local MCP: .gitcontextgen/memory.db (CLI)
             </span>
 
             {/* ⚡ AI Enhanced vs 🛠️ Local Engine Indicator */}
-            {result.analysisEngine === 'deepseek' || result.deepseekEnhanced ? (
+            {selectedEngineMode === 'deepseek' ? (
               <span
                 className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border border-cyan-500/40 bg-gradient-to-r from-cyan-500/20 to-blue-500/20 text-cyan-300 flex items-center gap-1.5 shadow-sm shadow-cyan-500/10"
                 title="Advanced AI Intelligence Active (Deterministic AST Pre-Filtered)"
@@ -1240,21 +1342,21 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
           <div className="flex items-center gap-2 text-xs flex-wrap">
             <div className="px-3 py-1.5 rounded-md bg-[#21262d] border border-[#30363d] text-[#c9d1d9] font-mono flex items-center gap-1.5">
               <GitBranch className="w-3.5 h-3.5 text-[#8b949e]" />
-              {result.defaultBranch || 'main'}
+              {selectedAnalysis.defaultBranch || 'main'}
             </div>
 
             {/* Direct-to-AI Quick Copy Button */}
             <button
               onClick={() => handleCopy(claudeMd, 'header-claude-copy')}
               className="px-3 py-1.5 min-w-[145px] justify-center rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] transition flex items-center gap-1.5 cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
-              title="Copy CLAUDE.md context specification directly for AI coding agents"
+              title={isClaudeModified ? 'Copy local browser draft of CLAUDE.md (not saved to GitHub)' : 'Copy CLAUDE.md context specification directly for AI coding agents'}
             >
               {copiedSection === 'header-claude-copy' ? (
                 <Check className="w-3.5 h-3.5 text-[#3fb950]" />
               ) : (
                 <Sparkles className="w-3.5 h-3.5 text-[#f78166]" />
               )}
-              <span>{copiedSection === 'header-claude-copy' ? 'Copied CLAUDE.md!' : 'Copy for Claude'}</span>
+              <span>{copiedSection === 'header-claude-copy' ? 'Copied CLAUDE.md!' : isClaudeModified ? 'Copy for Claude (Draft)' : 'Copy for Claude'}</span>
             </button>
 
             {/* 📥 Export Data Dropdown Menu */}
@@ -1277,6 +1379,11 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <p className="text-[10px] font-mono font-semibold text-[#8b949e] uppercase tracking-wider">
                       Export Codebase Analysis
                     </p>
+                    {hasLocalEdits && (
+                      <p className="text-[10px] font-mono text-amber-300 mt-1 leading-snug">
+                        Uses generated snapshot — {modifiedDocCount} local browser draft(s) are not included in Excel, CSV, or JSON exports.
+                      </p>
+                    )}
                   </div>
 
                   {/* Option 1: Full Excel Workbook */}
@@ -1399,7 +1506,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
             </button>
 
             <a
-              href={result.repoUrl || `https://github.com/${result.owner}/${result.repo}`}
+              href={selectedRepoUrl}
               target="_blank"
               rel="noreferrer"
               className="px-3 py-1.5 rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] transition flex items-center gap-1.5"
@@ -1519,25 +1626,26 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
           </div>
         </div>
 
-        {/* 3. Horizontal 5-Tab Navigation Bar */}
-        <div className="overflow-x-auto no-scrollbar pt-3 -mb-4">
-          <nav role="tablist" className="flex items-center gap-1 border-b border-[#30363d]">
+        {/* 3. Horizontal 6-Tab Navigation Bar (wraps cleanly on mobile/tablet, single scrollable row on desktop) */}
+        <div className="lg:overflow-x-auto lg:no-scrollbar pt-3 -mb-4">
+          <nav role="tablist" className="flex flex-wrap lg:flex-nowrap items-center gap-1 border-b border-[#30363d]">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-4 py-3 text-sm font-medium flex items-center gap-2 border-b-2 transition-all whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm font-medium flex items-center gap-1.5 sm:gap-2 border-b-2 transition-all whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#58a6ff] focus-visible:ring-inset ${
                     isActive
                       ? 'border-[#f78166] text-[#f0f6fc] font-semibold bg-[#21262d]/40'
                       : 'border-transparent text-[#8b949e] hover:text-[#c9d1d9] hover:border-[#30363d]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-[#f78166]' : 'text-[#8b949e]'}`} />
+                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isActive ? 'text-[#f78166]' : 'text-[#8b949e]'}`} />
                   <span>{tab.label}</span>
                   {tab.count !== undefined && (
                     <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-[#30363d] text-[#c9d1d9]">
@@ -1553,6 +1661,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
 
       {/* 4. Tab Panels */}
       <main className="p-4 sm:p-6 space-y-6">
+        {hasLocalEdits && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-mono text-amber-200">
+            <span className="leading-relaxed">
+              <strong>Local browser drafts active ({modifiedDocCount}):</strong> stored in this browser session only — not saved to GitHub or your repository. Matching preview, copy, heredoc, and rule download controls reflect your draft; Excel, CSV, JSON, Universal Primer, and Shareable Summary still use the generated snapshot.
+            </span>
+            <button
+              type="button"
+              onClick={handleResetAllLocalEdits}
+              className="px-2.5 py-1 rounded-md border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-100 transition cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              Reset All Drafts
+            </button>
+          </div>
+        )}
 
         {/* ===================================================================== */}
         {/* TAB 0: 📋 Analysis Overview                                          */}
@@ -1572,7 +1694,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     Prepare My AI Coding Setup
                   </h3>
                   <p className="text-xs sm:text-sm text-[#8b949e] max-w-2xl leading-relaxed">
-                    Select your AI coding tool below. GitContextGen has synthesized verified configuration files to equip your agent with full codebase truth and eliminate hallucinations.
+                    Select your AI coding tool below. GitContextGen has synthesized generated configuration files to equip your agent with repository structure context and help reduce hallucinations.
                   </p>
                 </div>
 
@@ -1615,7 +1737,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                           Claude Code Setup: 2-Step Immediate Launch
                         </h4>
                         <p className="text-xs text-[#8b949e] mt-0.5">
-                          Drop the verified <code className="text-[#58a6ff] font-mono">CLAUDE.md</code> specification into your project root so Claude understands your architecture, package scripts, and safety invariants.
+                          Drop the generated <code className="text-[#58a6ff] font-mono">CLAUDE.md</code> specification into your project root so Claude has your detected architecture, listed scripts, and guidance.
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-[#21262d] border border-[#30363d] text-[#58a6ff] shrink-0">
@@ -1641,20 +1763,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         <div className="flex items-center gap-2 pt-2 flex-wrap">
                           <button
                             onClick={() => {
-                              const heredoc = `cat << 'EOF' > CLAUDE.md\n${claudeMd}\nEOF`;
+                              const heredoc = buildHeredocCommand('CLAUDE.md', claudeMd);
                               handleCopy(heredoc, 'overview-claude-heredoc');
                             }}
                             className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-400"
                           >
                             {copiedSection === 'overview-claude-heredoc' ? <Check className="w-3.5 h-3.5 text-white" /> : <Terminal className="w-3.5 h-3.5" />}
-                            <span>{copiedSection === 'overview-claude-heredoc' ? 'Copied Command!' : 'Copy Shell Command (cat << EOF)'}</span>
+                            <span>{copiedSection === 'overview-claude-heredoc' ? 'Copied Command!' : isClaudeModified ? 'Copy Shell Command (Draft)' : 'Copy Shell Command (cat << EOF)'}</span>
                           </button>
                           <button
                             onClick={() => handleCopy(claudeMd, 'overview-claude-raw')}
                             className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] flex items-center gap-1.5 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
                           >
                             {copiedSection === 'overview-claude-raw' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
-                            <span>{copiedSection === 'overview-claude-raw' ? 'Copied File!' : 'Copy File Content'}</span>
+                            <span>{copiedSection === 'overview-claude-raw' ? 'Copied File!' : isClaudeModified ? 'Copy Draft Content' : 'Copy File Content'}</span>
                           </button>
                         </div>
                       </div>
@@ -1767,62 +1889,86 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         </p>
                       </div>
                       <span className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-[#21262d] border border-[#30363d] text-[#58a6ff] shrink-0">
-                        Target: {activeCursorRule.filename}
+                        {activeCursorRule ? `Target: ${activeCursorRule.filename}` : 'No .mdc rules generated'}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Step 1 */}
-                      <div className="p-3.5 rounded-lg bg-[#161b22] border border-[#30363d] space-y-2 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-xs font-mono text-[#8b949e]">
-                            <span className="text-white font-bold flex items-center gap-1.5">
-                              <span className="w-5 h-5 rounded-full bg-[#1f6feb] text-white flex items-center justify-center text-[11px]">1</span>
-                              Save Rule File
-                            </span>
-                            <span className="text-[10px] text-[#58a6ff]">YAML Frontmatter Validated</span>
+                    {activeCursorRule && activeCursorFrontmatter ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {/* Step 1 */}
+                        <div className="p-3.5 rounded-lg bg-[#161b22] border border-[#30363d] space-y-2 flex flex-col justify-between">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-mono text-[#8b949e]">
+                              <span className="text-white font-bold flex items-center gap-1.5">
+                                <span className="w-5 h-5 rounded-full bg-[#1f6feb] text-white flex items-center justify-center text-[11px]">1</span>
+                                Save Rule File
+                              </span>
+                              <span className={`text-[10px] ${
+                                activeCursorFrontmatter.status === 'valid'
+                                  ? 'text-[#3fb950]'
+                                  : activeCursorFrontmatter.status === 'malformed'
+                                  ? 'text-red-300'
+                                  : 'text-amber-300'
+                              }`}>
+                                {activeCursorFrontmatter.status === 'valid'
+                                  ? 'Flat Frontmatter Parsed'
+                                  : activeCursorFrontmatter.status === 'incomplete'
+                                  ? 'Frontmatter Incomplete'
+                                  : activeCursorFrontmatter.status === 'malformed'
+                                  ? 'Frontmatter Malformed'
+                                  : 'Frontmatter Missing'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#8b949e] leading-relaxed">
+                              Download the generated rule file directly or copy its raw content:
+                            </p>
                           </div>
-                          <p className="text-xs text-[#8b949e] leading-relaxed">
-                            Download the pre-scaffolded rule file directly or copy its raw content:
-                          </p>
+                          <div className="flex items-center gap-2 pt-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadCursorRule(activeCursorRule.filename, activeCursorRuleContent)}
+                              className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#1f6feb] hover:bg-[#388bfd] text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-blue-400"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Download {getSafeDownloadFilename(activeCursorRule.filename, 'rules.mdc')}{isActiveCursorRuleModified ? ' (Draft)' : ''}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(activeCursorRuleContent, 'overview-cursor-copy')}
+                              className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] flex items-center gap-1.5 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
+                            >
+                              {copiedSection === 'overview-cursor-copy' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
+                              <span>{copiedSection === 'overview-cursor-copy' ? 'Copied Rule!' : isActiveCursorRuleModified ? 'Copy Draft Rule' : 'Copy Rule Text'}</span>
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 pt-2 flex-wrap">
-                          <button
-                            onClick={() => handleDownloadCursorRule(activeCursorRule.filename, activeCursorRule.content)}
-                            className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#1f6feb] hover:bg-[#388bfd] text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-blue-400"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download {activeCursorRule.filename.split('/').pop()}</span>
-                          </button>
-                          <button
-                            onClick={() => handleCopy(activeCursorRule.content, 'overview-cursor-copy')}
-                            className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] flex items-center gap-1.5 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
-                          >
-                            {copiedSection === 'overview-cursor-copy' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
-                            <span>{copiedSection === 'overview-cursor-copy' ? 'Copied Rule!' : 'Copy Rule Text'}</span>
-                          </button>
-                        </div>
-                      </div>
 
-                      {/* Step 2 */}
-                      <div className="p-3.5 rounded-lg bg-[#161b22] border border-[#30363d] space-y-2 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-xs font-mono text-[#8b949e]">
-                            <span className="text-white font-bold flex items-center gap-1.5">
-                              <span className="w-5 h-5 rounded-full bg-[#238636] text-white flex items-center justify-center text-[11px]">2</span>
-                              Open in Cursor
-                            </span>
-                            <span className="text-[10px] text-[#3fb950]">alwaysApply: true</span>
+                        {/* Step 2 */}
+                        <div className="p-3.5 rounded-lg bg-[#161b22] border border-[#30363d] space-y-2 flex flex-col justify-between">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-mono text-[#8b949e]">
+                              <span className="text-white font-bold flex items-center gap-1.5">
+                                <span className="w-5 h-5 rounded-full bg-[#238636] text-white flex items-center justify-center text-[11px]">2</span>
+                                Open in Cursor
+                              </span>
+                              <span className="text-[10px] text-[#c9d1d9]">
+                                alwaysApply: {activeCursorFrontmatter.alwaysApply === null ? 'not specified' : String(activeCursorFrontmatter.alwaysApply)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#8b949e] leading-relaxed">
+                              Save the file in your repository under <code className="text-[#58a6ff] font-mono">.cursor/rules/{getSafeDownloadFilename(activeCursorRule.filename, 'rules.mdc')}</code>.
+                            </p>
                           </div>
-                          <p className="text-xs text-[#8b949e] leading-relaxed">
-                            Save the file in your repository under <code className="text-[#58a6ff] font-mono">.cursor/rules/{activeCursorRule.filename.split('/').pop()}</code>.
+                          <p className="text-[11px] text-[#8b949e] font-mono pt-1">
+                            {activeCursorFrontmatter.reason}
                           </p>
                         </div>
-                        <p className="text-[11px] text-[#3fb950] font-mono pt-1">
-                          ✓ Cursor Composer will automatically follow anti-hallucination protocols on every code edit.
-                        </p>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="p-4 rounded-lg bg-[#161b22] border border-[#30363d] text-xs font-mono text-[#8b949e]">
+                        No Cursor rule files (.mdc) were generated by this analysis. No placeholder TypeScript rules are fabricated.
+                      </div>
+                    )}
 
                     {/* Cursor Manual Verification Checklist */}
                     <div className="p-3.5 rounded-lg bg-[#161b22] border border-[#30363d] space-y-2.5">
@@ -1919,13 +2065,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                             Copy the tailor-made custom instruction block for this repository:
                           </p>
                         </div>
-                        <div className="pt-2">
+                        <div className="flex items-center gap-2 pt-2 flex-wrap">
                           <button
+                            type="button"
                             onClick={() => handleCopy(copilotInstructions, 'overview-copilot-copy')}
                             className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#8957e5] hover:bg-[#a371f7] text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-purple-400"
                           >
                             {copiedSection === 'overview-copilot-copy' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
-                            <span>{copiedSection === 'overview-copilot-copy' ? 'Copied Instructions!' : 'Copy Copilot Instructions'}</span>
+                            <span>{copiedSection === 'overview-copilot-copy' ? 'Copied Instructions!' : (isClaudeModified || isActiveCursorRuleModified) ? 'Copy Copilot Instructions (Draft)' : 'Copy Copilot Instructions'}</span>
                           </button>
                         </div>
                       </div>
@@ -2043,7 +2190,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                             Copy the structured Windsurf rules block:
                           </p>
                         </div>
-                        <div className="pt-2">
+                        <div className="flex items-center gap-2 pt-2 flex-wrap">
                           <button
                             onClick={() => handleCopy(windsurfRules, 'overview-windsurf-copy')}
                             className="px-3 py-1.5 min-h-[34px] rounded-md bg-[#0969da] hover:bg-[#218bff] text-white text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm focus-visible:ring-2 focus-visible:ring-sky-400"
@@ -2051,6 +2198,11 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                             {copiedSection === 'overview-windsurf-copy' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
                             <span>{copiedSection === 'overview-windsurf-copy' ? 'Copied Rules!' : 'Copy Windsurf Rules'}</span>
                           </button>
+                          {hasLocalEdits && (
+                            <span className="text-[10px] font-mono text-amber-300">
+                              Uses standalone generated template (excludes local drafts).
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -2148,16 +2300,16 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <span className="flex items-center gap-1.5 text-[#58a6ff] font-semibold">
                       <FolderGit2 className="w-3.5 h-3.5" /> Identity
                     </span>
-                    <span className="text-[10px] text-[#3fb950] bg-[#238636]/15 border border-[#3fb950]/30 px-1.5 py-0.2 rounded">
-                      Verified
+                    <span className="text-[10px] text-[#c9d1d9] bg-[#21262d] border border-[#30363d] px-1.5 py-0.2 rounded">
+                      From Payload
                     </span>
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white truncate" title={`${result.owner}/${result.repo}`}>
-                      {result.owner}/{result.repo}
+                    <h4 className="text-sm font-bold text-white truncate" title={`${selectedAnalysis.owner}/${selectedAnalysis.repo}`}>
+                      {selectedAnalysis.owner}/{selectedAnalysis.repo}
                     </h4>
                     <p className="text-xs text-[#8b949e] font-mono mt-0.5">
-                      Branch: <span className="text-[#f0f6fc] font-semibold">{result.defaultBranch || 'main'}</span>
+                      Branch: <span className="text-[#f0f6fc] font-semibold">{selectedAnalysis.defaultBranch || 'main'}</span>
                     </p>
                   </div>
                 </div>
@@ -2178,23 +2330,23 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-[#8b949e]">
                     <span>Analyzed:</span>
-                    <span>{formatRelativeTime(result.analyzedAt)}</span>
+                    <span>{formatRelativeTime(selectedAnalysis.analyzedAt)}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Card 2: Verified Development Commands */}
+              {/* Card 2: Extracted / Inferred Development Commands */}
               <div className="p-4 rounded-xl bg-[#161b22] border border-[#30363d] space-y-3 flex flex-col justify-between">
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-[#8b949e] font-mono">
                     <span className="flex items-center gap-1.5 text-[#58a6ff] font-semibold">
                       <Command className="w-3.5 h-3.5" /> Dev Commands
                     </span>
-                    <span className="text-[10px] text-[#58a6ff] bg-[#1f6feb]/15 border border-[#388bfd]/30 px-1.5 py-0.2 rounded">
-                      AST Verified
+                    <span className="text-[10px] text-[#c9d1d9] bg-[#21262d] border border-[#30363d] px-1.5 py-0.2 rounded">
+                      Manifest / Heuristic
                     </span>
                   </div>
-                  <h4 className="text-sm font-bold text-white">Execution Invariants</h4>
+                  <h4 className="text-sm font-bold text-white">Commands (Not Executed)</h4>
                 </div>
 
                 <div className="space-y-1.5 pt-1 border-t border-[#30363d]/60 text-xs font-mono">
@@ -2239,7 +2391,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <FolderTree className="w-3.5 h-3.5" /> Codebase AST
                     </span>
                     <span className="text-[10px] text-[#c9d1d9] bg-[#21262d] border border-[#30363d] px-1.5 py-0.2 rounded font-mono">
-                      {fileTreeLines.length} Nodes
+                      {fileTreeLines.length} Entries
                     </span>
                   </div>
                   <div>
@@ -2287,8 +2439,8 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <span className="flex items-center gap-1.5 text-[#3fb950] font-semibold">
                       <ShieldCheck className="w-3.5 h-3.5" /> Security &amp; Trust
                     </span>
-                    <span className="text-[10px] text-[#3fb950] bg-[#238636]/15 border border-[#3fb950]/30 px-1.5 py-0.2 rounded">
-                      Audited
+                    <span className="text-[10px] text-[#c9d1d9] bg-[#21262d] border border-[#30363d] px-1.5 py-0.2 rounded">
+                      Best-Effort Check
                     </span>
                   </div>
                   <div>
@@ -2301,21 +2453,28 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                   <div className="flex items-center justify-between">
                     <span className="text-[#8b949e]">OSV.dev CVEs:</span>
                     <span className={`px-2 py-0.2 rounded text-[10px] font-bold border ${
-                      (result.vulnerabilityCount ?? 0) === 0
-                        ? 'bg-[#238636]/20 text-[#3fb950] border-[#3fb950]/30'
+                      !selectedVulnStatus.reported
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        : selectedVulnStatus.count === 0
+                        ? 'bg-[#21262d] text-[#c9d1d9] border-[#30363d]'
                         : 'bg-red-500/20 text-red-300 border-red-500/30'
                     }`}>
-                      {(result.vulnerabilityCount ?? 0) === 0 ? '0 CVEs Detected' : `${result.vulnerabilityCount} CVEs Flagged`}
+                      {selectedVulnStatus.badgeText}
                     </span>
                   </div>
+                  {selectedVulnStatus.reported && selectedVulnStatus.count === 0 && (
+                    <div className="text-[9px] text-[#8b949e] leading-snug">
+                      Clean scan, unavailable OSV.dev check, or no supported manifest parsed.
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-[#8b949e]">SPDX License:</span>
-                    <span className="text-[#f0f6fc] font-semibold truncate max-w-[120px]" title={result.licenseSpdx || 'Not specified'}>
-                      {result.licenseSpdx || 'Not specified'}
+                    <span className="text-[#f0f6fc] font-semibold truncate max-w-[120px]" title={selectedAnalysis.licenseSpdx || 'Not specified'}>
+                      {selectedAnalysis.licenseSpdx || 'Not specified'}
                     </span>
                   </div>
                   <div className="pt-1 text-[10px] text-[#8b949e] leading-snug">
-                    <span className="text-[#3fb950] font-bold">✓ 16 Regex Redaction Rules:</span> Stripe, AWS, PATs, AI keys, SSH certs, and .env secrets redacted via best-effort regex rules.
+                    <span className="text-[#3fb950] font-bold">✓ 16 Best-Effort Regex Rules:</span> Scans README.md + 1 parsed manifest on web (Stripe, AWS, GitHub, AI keys, SSH keys, JWT, .env patterns).
                   </div>
                   <button
                     onClick={() => setIsReceiptOpen(!isReceiptOpen)}
@@ -2342,11 +2501,11 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
                       <span>Analysis Scope &amp; Transparency Receipt</span>
                       <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-[#21262d] border border-[#30363d] text-[#58a6ff]">
-                        Verifiable Audit Trail
+                        Analysis Scope Summary
                       </span>
                     </h4>
                     <p className="text-xs text-[#8b949e] mt-0.5">
-                      Scope, audited ref, examined nodes count, skipped categories, security scanner boundaries, and known limitations.
+                      Scope, analyzed ref, examined nodes count, skipped categories, security scanner boundaries, and known limitations.
                     </p>
                   </div>
                 </div>
@@ -2375,20 +2534,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <div className="space-y-1 pt-1 text-[11px]">
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Repo:</span>
-                          <span className="text-white font-semibold truncate max-w-[140px]" title={`${result.owner}/${result.repo}`}>{result.owner}/{result.repo}</span>
+                          <span className="text-white font-semibold truncate max-w-[140px]" title={`${selectedAnalysis.owner}/${selectedAnalysis.repo}`}>{selectedAnalysis.owner}/{selectedAnalysis.repo}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Branch:</span>
-                          <span className="text-white">{result.defaultBranch || 'main'}</span>
+                          <span className="text-white">{selectedAnalysis.defaultBranch || 'main'}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Analyzed Ref:</span>
-                          <span className="text-[#79c0ff]">HEAD ({result.defaultBranch || 'main'})</span>
+                          <span className="text-[#79c0ff]">HEAD ({selectedAnalysis.defaultBranch || 'main'})</span>
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Commit SHA:</span>
                           {commitSha ? (
-                            <span className="text-[#3fb950] font-bold">{commitSha.slice(0, 7)} (Verified)</span>
+                            <span className="text-[#c9d1d9] font-bold">{commitSha.slice(0, 7)} (From Snapshot)</span>
                           ) : (
                             <span className="px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]" title="Commit SHA is not exposed on older saved snapshots">
                               Not reported by this analysis
@@ -2411,15 +2570,15 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <div className="space-y-1 pt-1 text-[11px]">
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Timestamp:</span>
-                          <span className="text-white truncate max-w-[150px]" title={formatIsoDate(result.analyzedAt)}>{formatIsoDate(result.analyzedAt)}</span>
+                          <span className="text-white truncate max-w-[150px]" title={formatIsoDate(selectedAnalysis.analyzedAt)}>{formatIsoDate(selectedAnalysis.analyzedAt)}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Relative:</span>
-                          <span className="text-white">{formatRelativeTime(result.analyzedAt)}</span>
+                          <span className="text-white">{formatRelativeTime(selectedAnalysis.analyzedAt)}</span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">Engine Mode:</span>
-                          <span className="text-[#58a6ff]">{result.analysisEngine === 'deepseek' || result.deepseekEnhanced ? 'DeepSeek-V3 Enhanced' : 'Local Deterministic AST'}</span>
+                          <span className="text-[#58a6ff]">{selectedEngineMode === 'deepseek' ? 'AI-Enhanced Analysis' : 'Local Deterministic AST'}</span>
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
                           <span className="text-[#8b949e]">Timeout Defense:</span>
@@ -2440,13 +2599,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       </div>
                       <div className="space-y-1 pt-1 text-[11px]">
                         <div className="flex items-center justify-between">
-                          <span className="text-[#8b949e]">Examined Nodes:</span>
-                          <span className="text-white font-bold">{fileTreeLines.length} nodes ({examinedFiles.length} files, {examinedDirs.length} dirs)</span>
+                          <span className="text-[#8b949e]">Indexed Entries:</span>
+                          <span className="text-white font-bold">
+                            {fileTreeLines.length} entries ({examinedFiles.length} files, {examinedDirs.length} dirs)
+                            {typeof activeAnalysisResult.totalFiles === 'number' && activeAnalysisResult.totalFiles > fileTreeLines.length
+                              ? ` of ${activeAnalysisResult.totalFiles} filtered`
+                              : ''}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-[#8b949e]">300-Node Limit:</span>
-                          <span className={isTreeTruncated ? 'text-amber-400' : 'text-[#3fb950]'}>
-                            {isTreeTruncated ? `Truncated (~${truncatedFilesCount ?? 'X'} more)` : 'Full tree (<300 nodes)'}
+                          <span className="text-[#8b949e]">300-Entry Cap:</span>
+                          <span className={isTreeTruncated ? 'text-amber-400' : 'text-[#c9d1d9]'}>
+                            {isTreeTruncated
+                              ? `Truncated (~${truncatedFilesCount ?? 'X'} more omitted)`
+                              : 'Within 300-entry cap (GitHub API truncation not checked)'}
                           </span>
                         </div>
                         <div className="flex items-center justify-between">
@@ -2488,7 +2654,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         ))}
                       </div>
                       <p className="text-[10px] text-[#8b949e] pt-1">
-                        Files larger than 500 KB or located within vendor paths bypass content scanning.
+                        Web analysis fetches and scans only README.md + 1 manifest (up to 500 KB each). Other source files, configs, and files larger than 500 KB are not scanned for secrets.
                       </p>
                     </div>
 
@@ -2501,24 +2667,24 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <div className="space-y-1 text-[11px]">
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">OSV.dev Vulnerabilities:</span>
-                          <span className={(result.vulnerabilityCount ?? 0) === 0 ? 'text-[#3fb950]' : 'text-red-400'}>
-                            {(result.vulnerabilityCount ?? 0) === 0 ? '0 CVEs detected in manifests' : `${result.vulnerabilityCount} CVEs flagged (${result.criticalVulnerabilityCount ?? 0} critical)`}
+                          <span className={!selectedVulnStatus.reported ? 'text-amber-300' : selectedVulnStatus.count === 0 ? 'text-[#c9d1d9]' : 'text-red-400'}>
+                            {selectedVulnStatus.receiptText}
                           </span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span className="text-[#8b949e]">SPDX License:</span>
-                          <span className="text-white">{result.licenseSpdx || 'Not specified in repository'}</span>
+                          <span className="text-white">{selectedAnalysis.licenseSpdx || 'Not specified in repository'}</span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[#8b949e]">Redaction Classes:</span>
-                          <span className="text-[#79c0ff]">16 Regex Rules (Stripe, AWS, PATs, AI, Google, JWT, Resend, Slack, Dodo, PEM, SSH, .env)</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[#8b949e] shrink-0">Redaction Classes:</span>
+                          <span className="text-[#79c0ff] text-right">16 Best-Effort Rules on README.md + 1 manifest (Stripe, AWS, GitHub Token/PAT, Anthropic, OpenAI, AI/Secret, Google, Slack, Resend, Dodo, JWT, Private Key, SSH, Env, Config)</span>
                         </div>
-                        <div className="flex items-center justify-between pt-1 border-t border-[#30363d]/50">
-                          <span className="text-[#8b949e]">Redaction Count:</span>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#30363d]/50">
+                          <span className="text-[#8b949e] shrink-0">Redaction Count:</span>
                           {typeof activeAnalysisResult.sanitizedSecretsCount === 'number' ? (
-                            <span className={activeAnalysisResult.sanitizedSecretsCount > 0 ? 'text-amber-300 font-semibold' : 'text-[#3fb950] font-semibold'}>
+                            <span className={`text-right ${activeAnalysisResult.sanitizedSecretsCount > 0 ? 'text-amber-300 font-semibold' : 'text-[#c9d1d9] font-semibold'}`}>
                               {activeAnalysisResult.sanitizedSecretsCount === 0
-                                ? '0 secrets detected (clean)'
+                                ? '0 matches in scanned subset (README.md + 1 manifest only)'
                                 : `${activeAnalysisResult.sanitizedSecretsCount} redacted (${(activeAnalysisResult.sanitizedSecretTypes || []).join(', ') || 'scrubbed'})`}
                             </span>
                           ) : (
@@ -2649,9 +2815,9 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <span className={`px-1.5 py-0.2 rounded text-[10px] ${
                       comparisonResult.findings.filter(f => f.category === 'MECHANICAL_ORPHAN').length > 0
                         ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                        : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-[#21262d] text-[#c9d1d9] border border-[#30363d]'
                     }`}>
-                      {comparisonResult.findings.filter(f => f.category === 'MECHANICAL_ORPHAN').length > 0 ? 'Orphan Found' : 'Paths Verified'}
+                      {comparisonResult.findings.filter(f => f.category === 'MECHANICAL_ORPHAN').length > 0 ? 'Orphan Found' : 'No Orphans (Indexed Tree)'}
                     </span>
                   </div>
                   <div className="text-[11px] text-[#c9d1d9] space-y-1">
@@ -2666,9 +2832,9 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       </>
                     ) : (
                       <>
-                        <div className="text-[#3fb950] font-semibold">Zero Orphaned References</div>
+                        <div className="text-[#c9d1d9] font-semibold">No Orphans Found (Indexed Tree)</div>
                         <p className="text-[10px] text-[#8b949e] leading-snug">
-                          All file paths in instructions match confirmed nodes in the indexed repository tree.
+                          No missing backtick paths detected within the indexed tree (max 300 nodes; does not guarantee full-repo coverage).
                         </p>
                       </>
                     )}
@@ -2753,10 +2919,12 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <span className="text-xs font-mono font-bold text-[#f0f6fc] flex items-center gap-1.5">
                         <FolderGit2 className="w-3.5 h-3.5 text-[#58a6ff]" /> CLAUDE.md
                       </span>
-                      <span className="text-[10px] font-mono text-[#8b949e]">~{estimateTokens(rawClaudeMd)} tok</span>
+                      <span className="text-[10px] font-mono text-[#8b949e]">
+                        ~{estimateTokens(claudeMd)} tok{isClaudeModified ? ' · Draft' : ''}
+                      </span>
                     </div>
                     <p className="text-[11px] text-[#8b949e] leading-relaxed">
-                      Primary AI context spec with verified test/build commands and anti-hallucination rules.
+                      Primary AI context spec with extracted/suggested test/build commands (not executed) and guidance rules.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-[#30363d]/60">
@@ -2785,7 +2953,9 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <span className="text-xs font-mono font-bold text-[#f0f6fc] flex items-center gap-1.5">
                         <Cpu className="w-3.5 h-3.5 text-[#bc8cff]" /> AGENTS.md
                       </span>
-                      <span className="text-[10px] font-mono text-[#8b949e]">~{estimateTokens(rawAgentsMd)} tok</span>
+                      <span className="text-[10px] font-mono text-[#8b949e]">
+                        ~{estimateTokens(agentsMd)} tok{isAgentsModified ? ' · Draft' : ''}
+                      </span>
                     </div>
                     <p className="text-[11px] text-[#8b949e] leading-relaxed">
                       Multi-agent reasoning loop spec with tool schemas and state persistence guidelines.
@@ -2823,7 +2993,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <span className="text-[10px] font-mono text-[#3fb950]">{cursorRules.length} rules</span>
                     </div>
                     <p className="text-[11px] text-[#8b949e] leading-relaxed">
-                      Native .mdc rules with <code className="text-[#c9d1d9]">alwaysApply: true</code> and framework invariants.
+                      Generated .mdc rule templates (check frontmatter before relying on <code className="text-[#c9d1d9]">alwaysApply</code>).
                     </p>
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-[#30363d]/60">
@@ -2835,12 +3005,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <ChevronRight className="w-3 h-3" />
                     </button>
                     <button
-                      onClick={() => handleDownloadCursorRule(activeCursorRule.filename, activeCursorRule.content)}
-                      className="px-2.5 py-1 min-h-[30px] rounded bg-[#21262d] hover:bg-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
-                      title="Download .mdc rule"
+                      type="button"
+                      disabled={!activeCursorRule}
+                      onClick={() => activeCursorRule && handleDownloadCursorRule(activeCursorRule.filename, activeCursorRuleContent)}
+                      className="px-2.5 py-1 min-h-[30px] rounded bg-[#21262d] hover:bg-[#30363d] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
+                      title={!activeCursorRule ? 'No Cursor rules generated by this analysis' : isActiveCursorRuleModified ? 'Download local browser draft .mdc rule' : 'Download .mdc rule'}
                     >
                       <Download className="w-3 h-3" />
-                      <span>.mdc</span>
+                      <span>{!activeCursorRule ? 'None' : isActiveCursorRuleModified ? '.mdc*' : '.mdc'}</span>
                     </button>
                   </div>
                 </div>
@@ -2924,7 +3096,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     </button>
                     <button
                       onClick={() => {
-                        const reportText = `# Client Progress Report — ${result.repo}\n\n${clientReport.summary}\n\n## New Features\n${clientReport.categories.newFeatures.map(f => `- ${f}`).join('\n')}\n\n## Security & Maintenance\n${clientReport.categories.securityMaintenance.map(s => `- ${s}`).join('\n')}\n\n## UX Improvements\n${clientReport.categories.uxImprovements.map(u => `- ${u}`).join('\n')}`;
+                        const reportText = `# Client Progress Report — ${selectedAnalysis.repo}\n\n${clientReport.summary}\n\n## New Features\n${clientReport.categories.newFeatures.map(f => `- ${f}`).join('\n')}\n\n## Security & Maintenance\n${clientReport.categories.securityMaintenance.map(s => `- ${s}`).join('\n')}\n\n## UX Improvements\n${clientReport.categories.uxImprovements.map(u => `- ${u}`).join('\n')}`;
                         handleCopy(reportText, 'dir-report-copy');
                       }}
                       className="px-2.5 py-1 min-h-[30px] rounded bg-[#21262d] hover:bg-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
@@ -2946,7 +3118,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <span className="text-[10px] font-mono text-[#3fb950]">.xlsx</span>
                     </div>
                     <p className="text-[11px] text-[#8b949e] leading-relaxed">
-                      5-tab workbook: Executive Summary, AST Inventory, Security Audit, MCP Tools, and Handoff.
+                      5-tab workbook: Executive Summary, Codebase Topology &amp; AST, Generated AI Rules &amp; Context, Architecture &amp; Dependency Map, and Client Handoff &amp; Progress.
                     </p>
                   </div>
                   <div className="pt-2 border-t border-[#30363d]/60">
@@ -3031,30 +3203,39 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       <FileText className="w-3.5 h-3.5 text-[#58a6ff]" />
                       <span>Standard</span>
                       <span className="text-[10px] text-[#8b949e] hidden sm:inline">
-                        (~{estimateTokens(activeOnboardingRaw).toLocaleString()} tok)
+                        (~{minimalMetrics.standardTokens.toLocaleString()} est. tok)
                       </span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setOutputMode('minimal')}
                       className={`px-3 py-1.5 rounded-md text-xs font-mono font-medium transition cursor-pointer flex items-center gap-1.5 ${
                         outputMode === 'minimal'
                           ? 'bg-amber-500/20 text-amber-300 shadow-sm border border-amber-500/40'
                           : 'text-[#8b949e] hover:text-[#c9d1d9]'
                       }`}
-                      title="Minimal token-optimized context specification for fast prompting"
+                      title="Minimal token-optimized context specification (~3.8 chars/token estimate)"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
                       <span>Minimal</span>
                       <span className="text-[10px] text-amber-400/80 hidden sm:inline">
-                        (~{estimateTokens(activeOnboardingMinimal).toLocaleString()} tok)
+                        (~{minimalMetrics.minimalTokens.toLocaleString()} est. tok)
                       </span>
                     </button>
                   </div>
 
                   {/* Token savings pill when in minimal mode */}
                   {outputMode === 'minimal' && (
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hidden xl:inline-flex items-center gap-1">
-                      <span>⚡ {Math.round((1 - estimateTokens(activeOnboardingMinimal) / Math.max(1, estimateTokens(activeOnboardingRaw))) * 100)}% token savings</span>
+                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-mono hidden xl:inline-flex items-center gap-1 ${
+                      minimalMetrics.isReduced
+                        ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400'
+                        : 'bg-[#21262d] border border-[#30363d] text-[#c9d1d9]'
+                    }`}>
+                      <span>
+                        {minimalMetrics.isReduced
+                          ? `~${minimalMetrics.savingsPct}% est. fewer tokens`
+                          : 'Already compact (0% est. reduction)'}
+                      </span>
                     </span>
                   )}
 
@@ -3096,30 +3277,33 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
 
               {/* Direct-to-AI Agent Tool Switcher Bar */}
               <div className="pt-3 border-t border-[#30363d]/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono text-[#8b949e] flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-[#58a6ff]" /> Active Coding Agent:
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <span className="text-xs font-mono text-[#8b949e] flex items-center gap-1 whitespace-nowrap shrink-0">
+                    <Sparkles className="w-3.5 h-3.5 text-[#58a6ff] shrink-0" /> Active Coding Agent:
                   </span>
-                  <div className="flex items-center p-0.5 rounded-lg bg-[#0d1117] border border-[#30363d]">
+                  <div className="flex items-center flex-wrap gap-0.5 p-0.5 rounded-lg bg-[#0d1117] border border-[#30363d] w-fit max-w-full">
                     <button
+                      type="button"
                       onClick={() => setActiveAiTool('claude')}
-                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer whitespace-nowrap ${
                         activeAiTool === 'claude' ? 'bg-[#238636] text-white font-bold' : 'text-[#8b949e] hover:text-[#c9d1d9]'
                       }`}
                     >
                       Claude Code
                     </button>
                     <button
+                      type="button"
                       onClick={() => setActiveAiTool('cursor')}
-                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer whitespace-nowrap ${
                         activeAiTool === 'cursor' ? 'bg-[#1f6feb] text-white font-bold' : 'text-[#8b949e] hover:text-[#c9d1d9]'
                       }`}
                     >
                       Cursor
                     </button>
                     <button
+                      type="button"
                       onClick={() => setActiveAiTool('copilot')}
-                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-xs font-mono font-medium transition cursor-pointer whitespace-nowrap ${
                         activeAiTool === 'copilot' ? 'bg-[#8957e5] text-white font-bold' : 'text-[#8b949e] hover:text-[#c9d1d9]'
                       }`}
                     >
@@ -3133,39 +3317,39 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                   {activeAiTool === 'claude' && (
                     <button
                       onClick={() => {
-                        const heredoc = `cat << 'EOF' > CLAUDE.md\n${claudeMd}\nEOF`;
+                        const heredoc = buildHeredocCommand('CLAUDE.md', claudeMd);
                         handleCopy(heredoc, 'claude-heredoc');
                       }}
                       className="px-3 py-1.5 rounded-lg bg-[#238636]/20 hover:bg-[#238636]/30 border border-[#2ea043]/40 text-[#3fb950] text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
                       title="Generate and copy terminal command to write CLAUDE.md in one step"
                     >
                       {copiedSection === 'claude-heredoc' ? <Check className="w-3.5 h-3.5" /> : <Terminal className="w-3.5 h-3.5" />}
-                      <span>{copiedSection === 'claude-heredoc' ? 'Copied Shell Script!' : 'Copy Shell Script (cat << EOF)'}</span>
+                      <span>{copiedSection === 'claude-heredoc' ? 'Copied Shell Script!' : isClaudeModified ? 'Copy Shell Script (Draft)' : 'Copy Shell Script (cat << EOF)'}</span>
                     </button>
                   )}
 
                   {activeAiTool === 'cursor' && (
                     <button
-                      onClick={() => handleDownloadCursorRule(activeCursorRule.filename, activeCursorRule.content)}
-                      className="px-3 py-1.5 rounded-lg bg-[#1f6feb]/20 hover:bg-[#1f6feb]/30 border border-[#388bfd]/40 text-[#58a6ff] text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                      title="Download rule file directly into your workspace"
+                      type="button"
+                      disabled={!activeCursorRule}
+                      onClick={() => activeCursorRule && handleDownloadCursorRule(activeCursorRule.filename, activeCursorRuleContent)}
+                      className="px-3 py-1.5 rounded-lg bg-[#1f6feb]/20 hover:bg-[#1f6feb]/30 disabled:opacity-40 disabled:cursor-not-allowed border border-[#388bfd]/40 text-[#58a6ff] text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      title={!activeCursorRule ? 'No Cursor rules generated by this analysis' : isActiveCursorRuleModified ? 'Download local browser draft of rule file' : 'Download rule file directly into your workspace'}
                     >
                       {copiedSection === 'cursor-download' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Download className="w-3.5 h-3.5" />}
-                      <span>{copiedSection === 'cursor-download' ? 'Downloaded Rule!' : 'Download .cursor/rules/*.mdc'}</span>
+                      <span>{!activeCursorRule ? 'No .mdc Rules Generated' : copiedSection === 'cursor-download' ? 'Downloaded Rule!' : isActiveCursorRuleModified ? 'Download .mdc (Draft)' : 'Download .cursor/rules/*.mdc'}</span>
                     </button>
                   )}
 
                   {activeAiTool === 'copilot' && (
                     <button
-                      onClick={() => {
-                        const copilotInstructions = `# GitHub Copilot Custom Instructions — ${result.repo}\n<!-- Place in .github/copilot-instructions.md -->\n\n## Architecture Overview & Boundaries\n${claudeMd}\n\n## Strict Code Safety & Invariants\n${activeCursorRule.content}`;
-                        handleCopy(copilotInstructions, 'copilot-instructions');
-                      }}
+                      type="button"
+                      onClick={() => handleCopy(copilotInstructions, 'copilot-instructions')}
                       className="px-3 py-1.5 rounded-lg bg-[#8957e5]/20 hover:bg-[#8957e5]/30 border border-[#a371f7]/40 text-[#d2a8ff] text-xs font-mono font-semibold flex items-center gap-1.5 transition cursor-pointer"
                       title="Copy formatted custom instructions for GitHub Copilot Agent Mode"
                     >
                       {copiedSection === 'copilot-instructions' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <FileText className="w-3.5 h-3.5" />}
-                      <span>{copiedSection === 'copilot-instructions' ? 'Copied Instructions!' : 'Copy .github/copilot-instructions.md'}</span>
+                      <span>{copiedSection === 'copilot-instructions' ? 'Copied Instructions!' : (isClaudeModified || isActiveCursorRuleModified) ? 'Copy .github/copilot-instructions.md (Draft)' : 'Copy .github/copilot-instructions.md'}</span>
                     </button>
                   )}
                 </div>
@@ -3174,13 +3358,21 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               {/* Cursor Visual Placement Walkthrough */}
               {activeAiTool === 'cursor' && (
                 <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs font-mono text-[#8b949e]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#58a6ff] font-bold">Target Path:</span>
-                    <code className="text-[#c9d1d9] bg-[#161b22] px-2 py-0.5 rounded border border-[#30363d]">
-                      {result.repo}/.cursor/rules/{activeCursorRule.filename.split('/').pop()}
-                    </code>
-                  </div>
-                  <span className="text-[#3fb950] text-[11px]">Enforced via alwaysApply: true</span>
+                  {activeCursorRule && activeCursorFrontmatter ? (
+                    <>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[#58a6ff] font-bold">Target Path:</span>
+                        <code className="text-[#c9d1d9] bg-[#161b22] px-2 py-0.5 rounded border border-[#30363d]">
+                          {selectedAnalysis.repo}/.cursor/rules/{getSafeDownloadFilename(activeCursorRule.filename, 'rules.mdc')}
+                        </code>
+                      </div>
+                      <span className="text-[#8b949e] text-[11px]">
+                        alwaysApply: {activeCursorFrontmatter.alwaysApply === null ? 'not specified' : String(activeCursorFrontmatter.alwaysApply)} ({activeCursorFrontmatter.status})
+                      </span>
+                    </>
+                  ) : (
+                    <span>No Cursor rule files (.mdc) were generated by this analysis.</span>
+                  )}
                 </div>
               )}
             </div>
@@ -3208,95 +3400,114 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               </div>
             )}
 
-            {/* ⚠️ Existing Instruction File Detection Banner */}
+            {/* ℹ️ Existing Instruction File Path Notice (No Original Content Retrieved) */}
             {detectedExistingFile && (
-              <div className="p-4 rounded-xl bg-gradient-to-r from-amber-950/40 via-[#161b22] to-[#161b22] border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg shadow-amber-500/5">
+              <div className="p-4 rounded-xl bg-[#161b22] border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0 shadow-sm shadow-amber-500/10">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
                     <AlertTriangle className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-sm font-bold text-amber-200">
-                        Existing {detectedFileName} detected in repository root
+                        {detectedFileName} path found in indexed file tree
                       </h4>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/30">
                         {detectedExistingFile.replace(/^\[(FILE|DIR)\]\s*/, '').trim()}
                       </span>
                     </div>
                     <p className="text-xs text-[#8b949e] mt-0.5 max-w-2xl leading-relaxed">
-                      The original repository already contains an instruction file. GitContextGen has synthesized an upgraded, anti-hallucination version equipped with terminal typecheck invariants and validated dev commands.
+                      This analysis did not retrieve the original file&apos;s contents, so no side-by-side diff is available here. Preview the generated specification below and compare it locally before replacing your existing file.
                     </p>
                   </div>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => setShowDiffView(!showDiffView)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-mono font-semibold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-sm"
+                  aria-expanded={showDiffView}
+                  aria-controls="existing-file-comparison-panel"
+                  className="px-3.5 py-2 rounded-xl bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] text-xs font-mono font-semibold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-sm"
                 >
-                  <Split className="w-4 h-4" />
-                  <span>{showDiffView ? 'Hide Comparison' : 'Compare with Existing / View Diff'}</span>
+                  <Split className="w-4 h-4 text-[#8b949e]" />
+                  <span>{showDiffView ? 'Hide Comparison Note' : 'Comparison Unavailable'}</span>
                 </button>
               </div>
             )}
 
-            {/* ⚖️ Side-by-Side Diff Comparison View */}
+            {/* ℹ️ Honest Empty/Unavailable Comparison State */}
             {showDiffView && detectedExistingFile && (
-              <div className="p-4 sm:p-5 rounded-xl bg-[#161b22] border border-amber-500/40 space-y-4 animate-in fade-in duration-150">
+              <div
+                id="existing-file-comparison-panel"
+                className="p-4 sm:p-5 rounded-xl bg-[#161b22] border border-[#30363d] space-y-4 animate-in fade-in duration-150"
+              >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#30363d] pb-3">
                   <div className="flex items-center gap-2">
-                    <GitCompare className="w-4 h-4 text-amber-400" />
+                    <GitCompare className="w-4 h-4 text-[#8b949e]" />
                     <h4 className="text-sm font-bold text-[#f0f6fc]">
-                      Side-by-Side Diff: Repository Original vs. GitContextGen Upgraded
+                      Existing File Comparison Unavailable
                     </h4>
                   </div>
-                  <div className="flex items-center gap-2 text-xs font-mono">
-                    <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30 text-[11px]">
-                      Original (Unverified)
-                    </span>
-                    <span className="text-[#8b949e]">vs</span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px]">
-                      GitContextGen (Anti-Hallucination)
-                    </span>
-                  </div>
+                  <span className="px-2 py-0.5 rounded bg-[#21262d] text-[#8b949e] border border-[#30363d] text-[11px] font-mono w-fit">
+                    Original content not retrieved
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {/* Left: Original File */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-mono text-[#8b949e] px-1">
-                      <span className="flex items-center gap-1.5 text-amber-300 font-semibold">
-                        <span className="w-2 h-2 rounded-full bg-amber-400" />
-                        Detected in Repository: {detectedExistingFile.replace(/^\[(FILE|DIR)\]\s*/, '').trim()}
-                      </span>
-                      <span className="text-red-400 text-[11px]">Missing Safety Invariants</span>
+                  {/* Left: Honest Unavailable State */}
+                  <div className="p-5 rounded-xl bg-[#0d1117] border border-[#30363d] flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-mono text-amber-300 font-semibold flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                        <span>Path detected: {detectedExistingFile.replace(/^\[(FILE|DIR)\]\s*/, '').trim()}</span>
+                      </div>
+                      <p className="text-xs text-[#c9d1d9] leading-relaxed">
+                        No original {detectedFileName} content was fetched during this web analysis. GitContextGen inspects repository metadata, file-tree paths, README, and a single manifest file — it does not inspect existing instruction files or fabricate a diff.
+                      </p>
+                      <p className="text-xs text-[#8b949e] leading-relaxed">
+                        To review real differences, save the generated preview as a separate file locally and compare it against your repository copy:
+                      </p>
                     </div>
-                    <CodeViewer
-                      content={`# Existing ${detectedFileName} (Detected in Repository Root)\n<!-- File: ${detectedExistingFile.replace(/^\[(FILE|DIR)\]\s*/, '').trim()} -->\n\n⚠️ Baseline / Legacy Specification:\n- Scanned in root directory via GitHub AST scanner.\n- Missing mandatory terminal typechecks (npx tsc --noEmit).\n- Missing comment and docstring preservation guardrails.\n- Missing multi-agent mutex lock synchronization protocols.\n- Lacks verified build & test execution scripts.\n\n<!-- To replace with GitContextGen's anti-hallucination version, use the specification on the right -->`}
-                      filename={`${detectedFileName} (Repository Original)`}
-                      className="h-full border-amber-500/20"
-                    />
+
+                    <div className="p-3 rounded-lg bg-[#161b22] border border-[#30363d] flex items-center justify-between gap-2">
+                      <code className="text-xs font-mono text-[#79c0ff] overflow-x-auto whitespace-nowrap">
+                        git diff --no-index -- {detectedFileName} {detectedFileName}.gitcontextgen
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(`git diff --no-index -- ${detectedFileName} ${detectedFileName}.gitcontextgen`, 'local-diff-cmd')}
+                        className="p-1.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] transition shrink-0 cursor-pointer"
+                        aria-label="Copy local diff command"
+                        title="Copy local diff command"
+                      >
+                        {copiedSection === 'local-diff-cmd' ? (
+                          <Check className="w-3.5 h-3.5 text-[#3fb950]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5 text-[#8b949e]" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Right: GitContextGen Upgraded */}
+                  {/* Right: Genuine Generated Preview */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs font-mono text-[#8b949e] px-1">
-                      <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        GitContextGen Upgraded Spec ({outputMode})
+                      <span className="flex items-center gap-1.5 text-[#58a6ff] font-semibold">
+                        <span className="w-2 h-2 rounded-full bg-[#58a6ff]" />
+                        Generated {detectedFileName} Preview ({outputMode})
                       </span>
-                      <span className="text-emerald-400 text-[11px]">Anti-Hallucination Active</span>
+                      <span className="text-[#8b949e] text-[11px]">Ready to copy or download</span>
                     </div>
                     <CodeViewer
-                      content={activeOnboardingContent}
-                      filename={`${detectedFileName} (GitContextGen Upgraded)`}
+                      content={activeOnboardingBaseContent}
+                      value={activeOnboardingContent}
+                      onChange={(next) => handleUpdateLocalDraft(activeOnboardingDocKey, next, activeOnboardingBaseContent)}
+                      onReset={() => handleResetLocalDraft(activeOnboardingDocKey)}
+                      documentKey={activeOnboardingDocKey}
+                      downloadFilename={detectedFileName}
+                      filename={`${detectedFileName} (Generated Preview)`}
                       tokenEstimate={estimateTokens(activeOnboardingContent)}
-                      className="h-full border-emerald-500/30"
-                      badge={
-                        <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                          Verified &amp; Redacted
-                        </span>
-                      }
+                      className="h-full border-[#30363d]"
                     />
                   </div>
                 </div>
@@ -3312,7 +3523,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <FolderGit2 className="w-4 h-4 text-[#58a6ff]" /> Codebase AST Tree
                   </span>
                   <span className="text-[10px] font-mono text-[#8b949e]">
-                    {fileTreeLines.length} nodes indexed
+                    {fileTreeLines.length} entries indexed{isTreeTruncated ? ' (truncated)' : ''}
                   </span>
                 </div>
                 <div className="p-2 border-b border-[#30363d] bg-[#161b22]">
@@ -3376,7 +3587,12 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               {/* Right Column: Active Onboarding Document Preview */}
               <div className="lg:col-span-8">
                 <CodeViewer
-                  content={activeOnboardingContent}
+                  content={activeOnboardingBaseContent}
+                  value={activeOnboardingContent}
+                  onChange={(next) => handleUpdateLocalDraft(activeOnboardingDocKey, next, activeOnboardingBaseContent)}
+                  onReset={() => handleResetLocalDraft(activeOnboardingDocKey)}
+                  documentKey={activeOnboardingDocKey}
+                  downloadFilename={onboardingType === 'claude' ? 'CLAUDE.md' : 'AGENTS.md'}
                   filename={onboardingType === 'claude' ? 'CLAUDE.md' : 'AGENTS.md'}
                   tokenEstimate={estimateTokens(activeOnboardingContent)}
                   badge={
@@ -3407,7 +3623,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                 </span>
               </div>
               <p className="text-xs text-[#8b949e] font-sans">
-                Inspection of which repository files informed these instructions, clearly distinguishing verified manifest evidence from inferred guidelines.
+                Inspection of which repository clues informed these instructions, mapping manifest/filename presence separately from heuristic guidelines.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
@@ -3415,15 +3631,15 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                 <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-white font-semibold">Dev &amp; Test Commands</span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#238636]/20 text-[#3fb950] border border-[#3fb950]/30">
-                      Direct Manifest Match
+                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#21262d] text-[#c9d1d9] border border-[#30363d]">
+                      Manifest / Filename Presence
                     </span>
                   </div>
                   <p className="text-[11px] text-[#8b949e]">
                     Source: <span className="text-[#58a6ff]">{fileTreeLines.some(f => f.includes('package.json')) ? 'package.json' : fileTreeLines.some(f => f.includes('Cargo.toml')) ? 'Cargo.toml' : fileTreeLines.some(f => f.includes('pyproject.toml')) ? 'pyproject.toml' : 'Manifest scripts'}</span>
                   </p>
-                  <div className="text-[10px] text-[#c9d1d9] bg-[#161b22] p-1.5 rounded truncate" title={devCmd || testCmd || 'Standard package commands'}>
-                    {devCmd || testCmd || 'Verified scripts'}
+                  <div className="text-[10px] text-[#c9d1d9] bg-[#161b22] p-1.5 rounded truncate" title={devCmd || testCmd || 'Not detected'}>
+                    {devCmd || testCmd || 'Not detected'}
                   </div>
                 </div>
 
@@ -3433,10 +3649,10 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <span className="text-white font-semibold">Typecheck Guardrail</span>
                     <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                       fileTreeLines.some(f => f.includes('tsconfig.json'))
-                        ? 'bg-[#238636]/20 text-[#3fb950] border border-[#3fb950]/30'
+                        ? 'bg-[#21262d] text-[#c9d1d9] border border-[#30363d]'
                         : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                     }`}>
-                      {fileTreeLines.some(f => f.includes('tsconfig.json')) ? 'Direct Manifest Match' : 'Inferred Practice'}
+                      {fileTreeLines.some(f => f.includes('tsconfig.json')) ? 'Filename Present (Unparsed)' : 'Inferred Practice'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#8b949e]">
@@ -3484,19 +3700,20 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               <div>
                 <h3 className="text-base font-semibold text-[#f0f6fc] flex items-center gap-2">
                   <FileCode2 className="w-4 h-4 text-[#79c0ff]" />
-                  Asset 2: Fully Scaffolded Cursor Rules (.cursor/rules/*.mdc)
+                  Asset 2: Generated Cursor Rules (.cursor/rules/*.mdc)
                 </h3>
                 <p className="text-xs text-[#8b949e] mt-0.5">
-                  Strict YAML frontmatter (<code className="text-[#3fb950] font-mono">alwaysApply: true</code>) and framework-tailored security standards.
+                  Flat YAML frontmatter keys (<code className="text-[#c9d1d9] font-mono">description</code>, <code className="text-[#c9d1d9] font-mono">globs</code>, <code className="text-[#c9d1d9] font-mono">alwaysApply</code>) are parsed client-side without modifying raw file content.
                 </p>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
                 {cursorRules.length > 1 && (
-                  <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#0d1117] border border-[#30363d]">
+                  <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#0d1117] border border-[#30363d] flex-wrap">
                     {cursorRules.map((rule, idx) => (
                       <button
                         key={idx}
+                        type="button"
                         onClick={() => setSelectedRuleIndex(idx)}
                         className={`px-2.5 py-1 rounded-md text-xs font-mono transition cursor-pointer ${
                           selectedRuleIndex === idx
@@ -3504,46 +3721,61 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                             : 'text-[#8b949e] hover:text-[#c9d1d9]'
                         }`}
                       >
-                        {rule.filename.split('/').pop()}
+                        {getSafeDownloadFilename(rule.filename, `rule-${idx + 1}.mdc`)}
                       </button>
                     ))}
                   </div>
                 )}
 
                 <button
-                  onClick={() => handleCopy(activeCursorRule.content, 'cursor-rule-copy')}
-                  className="px-3.5 py-2 min-w-[125px] justify-center rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#f0f6fc] flex items-center gap-1.5 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
+                  type="button"
+                  disabled={!activeCursorRule}
+                  onClick={() => activeCursorRule && handleCopy(activeCursorRuleContent, 'cursor-rule-copy')}
+                  className="px-3.5 py-2 min-w-[125px] justify-center rounded-lg bg-[#21262d] hover:bg-[#30363d] disabled:opacity-40 disabled:cursor-not-allowed border border-[#30363d] text-xs font-mono text-[#f0f6fc] flex items-center gap-1.5 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#58a6ff]"
                 >
                   {copiedSection === 'cursor-rule-copy' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5 text-[#8b949e]" />}
-                  <span>{copiedSection === 'cursor-rule-copy' ? 'Copied Rule!' : 'Copy Rule'}</span>
+                  <span>{!activeCursorRule ? 'No Rules' : copiedSection === 'cursor-rule-copy' ? 'Copied Rule!' : isActiveCursorRuleModified ? 'Copy Draft Rule' : 'Copy Rule'}</span>
                 </button>
               </div>
             </div>
 
-            {(!outputs?.cursorRules || outputs.cursorRules.length === 0) && (
-              <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 font-mono flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#58a6ff] shrink-0" />
-                <span>No custom rules detected in repository — scaffolded default rules based on {outputs?.framework || 'detected framework'} AST.</span>
-              </div>
-            )}
-
-            {/* Side-by-Side View: Active Rule vs Harmonized CLAUDE.md */}
+            {/* Side-by-Side View: Active Rule (or honest empty state) vs Harmonized CLAUDE.md */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div>
-                <CodeViewer
-                  content={activeCursorRule.content}
-                  filename={activeCursorRule.filename}
-                  tokenEstimate={estimateTokens(activeCursorRule.content)}
-                  badge={
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                      Cursor .mdc
-                    </span>
-                  }
-                />
+                {activeCursorRule && activeCursorFrontmatter ? (
+                  <CodeViewer
+                    content={activeCursorRule.content}
+                    value={activeCursorRuleContent}
+                    onChange={(next) => handleUpdateLocalDraft(activeCursorRuleDocKey, next, activeCursorRule.content)}
+                    onReset={() => handleResetLocalDraft(activeCursorRuleDocKey)}
+                    documentKey={activeCursorRuleDocKey}
+                    downloadFilename={activeCursorRule.filename}
+                    filename={activeCursorRule.filename}
+                    tokenEstimate={estimateTokens(activeCursorRuleContent)}
+                    badge={
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                        Cursor .mdc
+                      </span>
+                    }
+                  />
+                ) : (
+                  <div className="p-6 rounded-xl bg-[#161b22] border border-[#30363d] text-center space-y-2 h-full flex flex-col items-center justify-center">
+                    <FileCode2 className="w-7 h-7 text-[#79c0ff] mx-auto" />
+                    <h4 className="text-sm font-bold text-white">No Cursor Rules Generated</h4>
+                    <p className="text-xs text-[#8b949e] max-w-xl mx-auto leading-relaxed">
+                      This analysis did not include any <code className="text-[#c9d1d9]">.cursor/rules/*.mdc</code> files. GitContextGen does not fabricate generic TypeScript fallback rules or hardcoded <code className="text-[#c9d1d9]">alwaysApply: true</code> metadata.
+                    </p>
+                  </div>
+                )}
               </div>
               <div>
                 <CodeViewer
-                  content={claudeMd}
+                  content={claudeBaseMd}
+                  value={claudeMd}
+                  onChange={(next) => handleUpdateLocalDraft(activeClaudeDocKey, next, claudeBaseMd)}
+                  onReset={() => handleResetLocalDraft(activeClaudeDocKey)}
+                  documentKey={activeClaudeDocKey}
+                  downloadFilename="CLAUDE.md"
                   filename="CLAUDE.md (Harmonized Invariant)"
                   tokenEstimate={estimateTokens(claudeMd)}
                   badge={
@@ -3555,75 +3787,89 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               </div>
             </div>
 
-            {/* Rule Evidence & Source Lineage Card for Tab 2 */}
-            <div className="p-4 sm:p-5 rounded-xl bg-[#161b22] border border-[#30363d] space-y-3 font-mono text-xs">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <Search className="w-4 h-4 text-[#79c0ff]" />
-                  <h4 className="text-sm font-bold text-white">Rule Evidence &amp; Frontmatter Lineage</h4>
-                </div>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-[#21262d] border border-[#30363d] text-[#8b949e]">
-                  Cursor .mdc Lineage
-                </span>
-              </div>
-              <p className="text-xs text-[#8b949e] font-sans">
-                Source provenance for active Cursor rule ({activeCursorRule.filename}), verifying framework invariants and YAML frontmatter constraints.
-              </p>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-                <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-white font-semibold">Framework Invariant</span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#238636]/20 text-[#3fb950] border border-[#3fb950]/30">
-                      Signature Match
+            {activeCursorRule && activeCursorFrontmatter && (
+              /* Rule Evidence & Source Lineage Card for Tab 2 */
+              <div className="p-4 sm:p-5 rounded-xl bg-[#161b22] border border-[#30363d] space-y-3 font-mono text-xs">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
+                      <Search className="w-4 h-4 text-[#79c0ff]" />
+                      <h4 className="text-sm font-bold text-white">Rule Evidence &amp; Frontmatter Lineage</h4>
+                    </div>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-[#21262d] border border-[#30363d] text-[#8b949e]">
+                      Flat-Key Parser (Original Preserved)
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#8b949e]">
-                    Framework: <span className="text-[#58a6ff]">{outputs?.framework || 'Auto-Detected'}</span>
+                  <p className="text-xs text-[#8b949e] font-sans">
+                    Parsed metadata for active Cursor rule ({activeCursorRule.filename}). Raw file text is never rewritten when parsing fails.
                   </p>
-                  <p className="text-[10px] text-[#c9d1d9] bg-[#161b22] p-1.5 rounded truncate">
-                    Target: {activeCursorRule.filename}
-                  </p>
-                </div>
 
-                <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-white font-semibold">Frontmatter Scope</span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#238636]/20 text-[#3fb950] border border-[#3fb950]/30">
-                      Validated
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                    <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-white font-semibold">Framework Invariant</span>
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#21262d] text-[#c9d1d9] border border-[#30363d]">
+                          From Payload
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8b949e]">
+                        Framework: <span className="text-[#58a6ff]">{outputs?.framework || 'Not reported'}</span>
+                      </p>
+                      <p className="text-[10px] text-[#c9d1d9] bg-[#161b22] p-1.5 rounded truncate">
+                        Target: {activeCursorRule.filename}
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] gap-2">
+                        <span className="text-white font-semibold">Frontmatter Scope</span>
+                        <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
+                          activeCursorFrontmatter.status === 'valid'
+                            ? 'bg-[#238636]/20 text-[#3fb950] border-[#3fb950]/30'
+                            : activeCursorFrontmatter.status === 'malformed'
+                            ? 'bg-red-500/20 text-red-300 border-red-500/30'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        }`}>
+                          {activeCursorFrontmatter.status === 'valid'
+                            ? 'Parsed (Flat Keys)'
+                            : activeCursorFrontmatter.status === 'incomplete'
+                            ? 'Incomplete'
+                            : activeCursorFrontmatter.status === 'malformed'
+                            ? 'Malformed'
+                            : 'Missing'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8b949e]">
+                        alwaysApply: <span className="text-[#c9d1d9]">{activeCursorFrontmatter.alwaysApply === null ? 'Not specified' : String(activeCursorFrontmatter.alwaysApply)}</span>
+                      </p>
+                      <p className="text-[10px] text-[#8b949e] font-sans">
+                        {activeCursorFrontmatter.reason}
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-white font-semibold">Parsed Metadata</span>
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                          Read-Only
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#8b949e] truncate" title={activeCursorFrontmatter.globs || 'Not specified'}>
+                        globs: <span className="text-white">{activeCursorFrontmatter.globs || 'Not specified'}</span>
+                      </p>
+                      <p className="text-[10px] text-[#8b949e] font-sans truncate" title={activeCursorFrontmatter.description || 'Not specified'}>
+                        description: {activeCursorFrontmatter.description || 'Not specified'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-[#0d1117] border border-[#30363d]/70 text-[11px] text-[#8b949e] flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span className="font-sans leading-relaxed">
+                      <strong className="text-white font-mono">Parser Scope Notice:</strong> This view checks flat <code className="text-[#c9d1d9]">description</code>, <code className="text-[#c9d1d9]">globs</code>, and boolean <code className="text-[#c9d1d9]">alwaysApply</code> keys without a full YAML schema dependency. Local browser edits are not saved to GitHub or your repository.
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#8b949e]">
-                    Directive: <span className="text-[#3fb950]">alwaysApply: true</span>
-                  </p>
-                  <p className="text-[10px] text-[#8b949e] font-sans">
-                    Forces Cursor Composer and Agent mode to apply invariants on every prompt.
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-white font-semibold">Anti-Hallucination Protocol</span>
-                    <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                      Embedded Invariant
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#8b949e]">
-                    Guard: <span className="text-white">Terminal typecheck required</span>
-                  </p>
-                  <p className="text-[10px] text-[#8b949e] font-sans">
-                    Requires running verified typechecks before declaring code edits complete.
-                  </p>
-                </div>
               </div>
-
-              <div className="p-2.5 rounded-lg bg-[#0d1117] border border-[#30363d]/70 text-[11px] text-[#8b949e] flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <span className="font-sans leading-relaxed">
-                  <strong className="text-white font-mono">Evidence Note:</strong> Rule contents are synthesized from detected package manifests and framework conventions. Edit instructions directly in the code viewer above before downloading.
-                </span>
-              </div>
-            </div>
+            )}
           </div>
         )}
 
@@ -3733,7 +3979,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
             </div>
 
             {hasMcpAccess ? (
-              <McpExplorerSandbox repo={result} />
+              <McpExplorerSandbox repo={selectedAnalysis} />
             ) : (
               <McpUpgradePlaceholder />
             )}
@@ -3757,7 +4003,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
 
             {mermaidGraph ? (
               <ErrorBoundary title="Architecture AST Diagram">
-                <MermaidDiagram chart={mermaidGraph} krokiUrls={result.krokiDiagramUrls} />
+                <MermaidDiagram chart={mermaidGraph} krokiUrls={selectedAnalysis.krokiDiagramUrls} />
               </ErrorBoundary>
             ) : (
               <div className="p-8 rounded-xl bg-[#161b22] border border-[#30363d] text-center space-y-3">
@@ -3909,7 +4155,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     AI Agent Context
                   </div>
                   <div className="text-sm font-bold text-white">
-                    Synthesized (3 Assets)
+                    Synthesized ({2 + cursorRules.length} Assets)
                   </div>
                   <div className="text-[11px] text-[#8b949e]">
                     CLAUDE.md, AGENTS.md, {cursorRules.length} Cursor rules
@@ -3923,14 +4169,16 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     Dependency Security
                   </div>
                   <div className={`text-sm font-bold ${
-                    (activeAnalysisResult.vulnerabilityCount ?? 0) === 0 ? 'text-[#3fb950]' : 'text-amber-400'
+                    !selectedVulnStatus.reported ? 'text-amber-300' : selectedVulnStatus.count === 0 ? 'text-[#c9d1d9]' : 'text-amber-400'
                   }`}>
-                    {(activeAnalysisResult.vulnerabilityCount ?? 0) === 0
-                      ? '✓ 0 CVE Advisories'
-                      : `⚠️ ${activeAnalysisResult.vulnerabilityCount} Advisories Flagged`}
+                    {!selectedVulnStatus.reported
+                      ? selectedVulnStatus.badgeText
+                      : selectedVulnStatus.count === 0
+                      ? '0 Advisories Reported'
+                      : `⚠️ ${selectedVulnStatus.count} Advisories Flagged`}
                   </div>
                   <div className="text-[11px] text-[#8b949e]">
-                    Audited via OSV.dev database
+                    Queried via OSV.dev (errors/unsupported manifests report 0)
                   </div>
                 </div>
 
@@ -3941,24 +4189,24 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     Examined Topology
                   </div>
                   <div className="text-sm font-bold text-white font-mono">
-                    {comparisonResult.currentParsed.fileCount} files, {comparisonResult.currentParsed.dirCount} dirs
+                    {selectedParsed.fileCount} files, {selectedParsed.dirCount} dirs
                   </div>
                   <div className="text-[11px] text-[#8b949e]">
-                    {comparisonResult.currentParsed.isTruncated ? '300-node AST ceiling reached' : 'Complete AST representation'}
+                    {selectedParsed.isTruncated ? '300-node AST ceiling reached' : 'Within 300-node tree cap'}
                   </div>
                 </div>
 
-                {/* 4. Verified Dev Commands */}
+                {/* 4. Extracted Scripts (Not Executed) */}
                 <div className="p-3.5 rounded-xl bg-[#161b22] border border-[#30363d] space-y-1">
                   <div className="text-[10px] uppercase font-mono font-semibold text-[#8b949e] flex items-center gap-1.5">
                     <Command className="w-3.5 h-3.5 text-amber-400" />
-                    Verified Scripts
+                    Extracted Scripts (Not Executed)
                   </div>
                   <div className="text-sm font-bold text-white font-mono">
-                    {devCommands.length} Commands Verified
+                    {devCommands.length} Commands Listed
                   </div>
                   <div className="text-[11px] text-[#8b949e]">
-                    Extracted from project manifests
+                    Extracted or inferred (not executed)
                   </div>
                 </div>
               </div>
@@ -4005,12 +4253,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     </span>
                   </div>
                   <ul className="space-y-2 text-xs text-[#c9d1d9]">
-                    {clientReport.categories.newFeatures.map((item, i) => (
+                    {clientReport.categories.newFeatures.length > 0 ? clientReport.categories.newFeatures.map((item, i) => (
                       <li key={`feat-${i}`} className="flex items-start gap-2">
                         <span className="text-[#3fb950] mt-0.5">•</span>
                         <span className="leading-relaxed">{item}</span>
                       </li>
-                    ))}
+                    )) : (
+                      <li className="text-[#8b949e] italic">No commit-derived entries reported in this analysis.</li>
+                    )}
                   </ul>
                 </div>
 
@@ -4026,12 +4276,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     </span>
                   </div>
                   <ul className="space-y-2 text-xs text-[#c9d1d9]">
-                    {clientReport.categories.securityMaintenance.map((item, i) => (
+                    {clientReport.categories.securityMaintenance.length > 0 ? clientReport.categories.securityMaintenance.map((item, i) => (
                       <li key={`sec-${i}`} className="flex items-start gap-2">
                         <span className="text-[#58a6ff] mt-0.5">•</span>
                         <span className="leading-relaxed">{item}</span>
                       </li>
-                    ))}
+                    )) : (
+                      <li className="text-[#8b949e] italic">No commit-derived entries reported in this analysis.</li>
+                    )}
                   </ul>
                 </div>
 
@@ -4047,12 +4299,14 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     </span>
                   </div>
                   <ul className="space-y-2 text-xs text-[#c9d1d9]">
-                    {clientReport.categories.uxImprovements.map((item, i) => (
+                    {clientReport.categories.uxImprovements.length > 0 ? clientReport.categories.uxImprovements.map((item, i) => (
                       <li key={`ux-${i}`} className="flex items-start gap-2">
                         <span className="text-[#d2a8ff] mt-0.5">•</span>
                         <span className="leading-relaxed">{item}</span>
                       </li>
-                    ))}
+                    )) : (
+                      <li className="text-[#8b949e] italic">No commit-derived entries reported in this analysis.</li>
+                    )}
                   </ul>
                 </div>
               </div>
@@ -4085,7 +4339,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
 
                 <div className="p-3.5 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-1.5">
                   <div className="text-[10px] uppercase font-mono text-[#8b949e]">Component Standards</div>
-                  <div className="font-bold text-white font-mono">Verified Invariants</div>
+                  <div className="font-bold text-white font-mono">Generated Invariants</div>
                   <p className="text-[11px] text-[#8b949e] leading-relaxed">
                     {outputs?.onboarding?.stylingStandards || 'Component separation, prop validation, and strict error boundaries enforced.'}
                   </p>
@@ -4095,7 +4349,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                   <div className="text-[10px] uppercase font-mono text-[#8b949e]">Execution Scripts</div>
                   <div className="font-bold text-white font-mono">{devCommands[0] || 'npm test'}</div>
                   <p className="text-[11px] text-[#8b949e] leading-relaxed">
-                    Build and test commands extracted directly from repository configuration files without guessing.
+                    Build and test commands extracted from repository configuration files or inferred from common filenames (not executed).
                   </p>
                 </div>
               </div>
@@ -4223,7 +4477,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                         <FileSpreadsheet className="w-3.5 h-3.5 text-[#3fb950]" />
                         Executive Workbook
                       </td>
-                      <td className="py-2.5 text-[#8b949e]">{activeAnalysisResult.repo}-executive.xlsx</td>
+                      <td className="py-2.5 text-[#8b949e]">gitcontextgen-{(activeAnalysisResult.owner || 'repository').toLowerCase().replace(/[^a-z0-9-_]/g, '-')}-{(activeAnalysisResult.repo || 'project').toLowerCase().replace(/[^a-z0-9-_]/g, '-')}-analysis-&lt;date&gt;.xlsx</td>
                       <td className="py-2.5 text-zinc-300">Clients &amp; Stakeholders</td>
                       <td className="py-2.5">
                         <span className="px-2 py-0.5 rounded text-[10px] bg-blue-500/15 text-blue-400 border border-blue-500/30">
@@ -4261,6 +4515,12 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                 </span>
               </div>
 
+              {hasLocalEdits && (
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-200 leading-relaxed">
+                  Excel, CSV, JSON, and Shareable Summary exports use the generated analysis snapshot. Your {modifiedDocCount} local browser draft(s) are excluded from those downloads.
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Format 1: Executive Excel Workbook (.xlsx) */}
                 <div className="p-4 rounded-xl bg-[#161b22] border border-[#30363d] hover:border-[#238636]/60 transition flex flex-col justify-between space-y-3">
@@ -4275,7 +4535,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       </span>
                     </div>
                     <p className="text-xs text-[#c9d1d9] leading-relaxed">
-                      <strong>Purpose:</strong> Formal client handoffs, executive presentations, and investor audits. Includes a 2x3 KPI stat card grid, formula-backed codebase inventory, AI rules dossier, and commercial progress notes.
+                      <strong>Purpose:</strong> Formal client handoffs, executive presentations, and investor audits. Includes a 2x3 KPI summary grid, static codebase inventory values (no Excel formulas), AI rules dossier, and commercial progress notes.
                     </p>
                   </div>
                   <button
@@ -4382,7 +4642,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <span>Engineering Decisions &amp; Memory Architecture</span>
                   </h4>
                   <p className="text-xs text-[#8b949e]">
-                    Deterministic invariants, verified build scripts, and local MCP memory boundaries.
+                    Deterministic invariants, extracted/suggested scripts (not executed), and local MCP memory boundaries.
                   </p>
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#21262d] border border-[#30363d] text-zinc-300">
@@ -4391,17 +4651,17 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Left: Verified Development Invariants */}
+                {/* Left: Listed Development Standards */}
                 <div className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-3">
                   <span className="text-xs font-mono text-white font-bold flex items-center gap-2">
                     <Command className="w-3.5 h-3.5 text-[#58a6ff]" />
-                    Verified Terminal Commands &amp; Standards
+                    Listed Terminal Commands &amp; Standards
                   </span>
                   <div className="space-y-1.5">
                     {devCommands.map((cmd, i) => (
-                      <div key={`cmd-${i}`} className="p-2 rounded bg-[#161b22] border border-[#30363d]/60 font-mono text-xs text-emerald-400 flex items-center justify-between">
+                      <div key={`cmd-${i}`} className="p-2 rounded bg-[#161b22] border border-[#30363d]/60 font-mono text-xs text-emerald-400 flex items-center justify-between gap-2">
                         <span>$ {cmd}</span>
-                        <span className="text-[10px] text-[#8b949e] uppercase font-bold">Verified</span>
+                        <span className="text-[10px] text-[#8b949e] uppercase font-bold shrink-0">Not Executed</span>
                       </div>
                     ))}
                   </div>
@@ -4418,12 +4678,12 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                       Persistent SQLite Agent Memory (.gitcontextgen/memory.db)
                     </span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/30">
-                      Local Only
+                      CLI Local (Cloud Optional)
                     </span>
                   </div>
                   <div className="p-3 rounded-lg bg-[#161b22] border border-[#30363d]/60 text-xs text-[#c9d1d9] space-y-2 leading-relaxed">
                     <p>
-                      <strong>Local Station Security:</strong> The Model Context Protocol (MCP) memory database operates locally on your machine via <code className="text-purple-300 font-mono">mcp-server/src/index.ts</code>.
+                      <strong>Local Station Security:</strong> The Model Context Protocol (MCP) SQLite memory store runs locally on your machine via <code className="text-purple-300 font-mono">mcp-server/src/memoryStore.ts</code> (served by <code className="text-purple-300 font-mono">index.ts</code>).
                     </p>
                     <p className="text-[11px] text-[#8b949e]">
                       Past bug resolutions, architectural decisions, and agent notes stay on your local disk in <code className="text-zinc-300">.gitcontextgen/memory.db</code> when using local stdio MCP. Optional cloud memories saved in the web dashboard or <code className="text-zinc-300">/api/mcp</code> are stored in your Supabase account.
@@ -4453,7 +4713,7 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                 </div>
                 <div className="p-2.5 rounded-lg bg-[#0d1117] border border-[#30363d]/60 space-y-1">
                   <div className="text-white font-semibold">3. Secret Redaction Scope</div>
-                  <div>Applies 7-class heuristic regex patterns for Stripe, AWS, GitHub, OpenAI, Anthropic, Private RSA, and SSH keys. Secret counts are not fabricated when unexposed by API.</div>
+                  <div>Applies 16 best-effort heuristic regex rules on README.md + 1 parsed manifest during web analysis (Stripe, AWS, GitHub Token/PAT, Anthropic, OpenAI, AI/Secret, Google, Slack, Resend, Dodo, JWT, Private Key, SSH, Env, Config). Secret counts are not fabricated when unexposed by API.</div>
                 </div>
               </div>
             </div>
@@ -4712,9 +4972,21 @@ ${outputs?.onboarding?.devCommands && outputs.onboarding.devCommands.length > 0 
                     <div className="p-3 rounded-lg bg-[#0d1117] border border-[#30363d]">
                       <div className="text-[10px] text-[#8b949e] uppercase">Vulnerabilities</div>
                       <div className={`text-base font-bold ${
-                        comparisonResult.vulnerabilityDelta > 0 ? 'text-red-400' : comparisonResult.vulnerabilityDelta < 0 ? 'text-[#3fb950]' : 'text-zinc-400'
+                        comparisonResult.vulnerabilityDelta === null
+                          ? 'text-zinc-400'
+                          : comparisonResult.vulnerabilityDelta > 0
+                          ? 'text-red-400'
+                          : comparisonResult.vulnerabilityDelta < 0
+                          ? 'text-[#3fb950]'
+                          : 'text-zinc-400'
                       }`}>
-                        {comparisonResult.vulnerabilityDelta > 0 ? `+${comparisonResult.vulnerabilityDelta}` : comparisonResult.vulnerabilityDelta < 0 ? `${comparisonResult.vulnerabilityDelta}` : '0 Δ'}
+                        {comparisonResult.vulnerabilityDelta === null
+                          ? 'N/A'
+                          : comparisonResult.vulnerabilityDelta > 0
+                          ? `+${comparisonResult.vulnerabilityDelta}`
+                          : comparisonResult.vulnerabilityDelta < 0
+                          ? `${comparisonResult.vulnerabilityDelta}`
+                          : '0 Δ'}
                       </div>
                     </div>
                   </div>

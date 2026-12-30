@@ -192,7 +192,7 @@ export default function FeatureGrid() {
                   Executive Multi-Tab Excel Exports
                 </h3>
                 <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed font-sans">
-                  Deliver publication-grade <code className="text-emerald-300 font-mono">.xlsx</code> workbooks to clients and executives. Generated with <code className="text-zinc-200">exceljs</code> with KPI stat cards, auto-filtering, and security audits.
+                  Deliver structured <code className="text-emerald-300 font-mono">.xlsx</code> workbooks to clients and executives. Generated with <code className="text-zinc-200">exceljs</code> using static values (zero Excel formulas) and a 2x3 KPI summary grid.
                 </p>
               </div>
 
@@ -203,21 +203,29 @@ export default function FeatureGrid() {
                     5-Sheet
                   </span>
                   <span className="text-[11px] text-emerald-400 font-semibold uppercase tracking-wider">
-                    Workbook Structure
+                    Static Values · No Formulas
                   </span>
                 </div>
                 <div className="space-y-2 text-[11px] text-zinc-400">
-                  <p className="flex items-center justify-between">
-                    <span>Sheet 1: Executive Summary</span>
-                    <span className="text-zinc-200 font-bold">Health &amp; Readiness KPIs</span>
+                  <p className="flex items-center justify-between gap-2">
+                    <span>1. Executive Summary</span>
+                    <span className="text-zinc-200 font-bold">2x3 KPI Grid</span>
                   </p>
-                  <p className="flex items-center justify-between">
-                    <span>Sheet 2: File Inventory</span>
-                    <span className="text-zinc-200 font-bold">AST Manifest &amp; Line Counts</span>
+                  <p className="flex items-center justify-between gap-2">
+                    <span>2. Codebase Topology &amp; AST</span>
+                    <span className="text-zinc-200 font-bold">Indexed Tree</span>
                   </p>
-                  <p className="flex items-center justify-between">
-                    <span>Sheet 3: Security &amp; Licences</span>
-                    <span className="text-emerald-400 font-bold">OSV Matrix + SPDX</span>
+                  <p className="flex items-center justify-between gap-2">
+                    <span>3. Generated AI Rules &amp; Context</span>
+                    <span className="text-zinc-200 font-bold">CLAUDE.md &amp; .mdc</span>
+                  </p>
+                  <p className="flex items-center justify-between gap-2">
+                    <span>4. Architecture &amp; Dependency Map</span>
+                    <span className="text-zinc-200 font-bold">Mermaid &amp; Layers</span>
+                  </p>
+                  <p className="flex items-center justify-between gap-2">
+                    <span>5. Client Handoff &amp; Progress</span>
+                    <span className="text-zinc-200 font-bold">Summary Updates</span>
                   </p>
                 </div>
               </div>

@@ -2,12 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter, usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Zap, Menu, X, Sparkles, LayoutDashboard, Compass, HelpCircle, ArrowRight, DollarSign, LogOut } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 
 export default function Navbar() {
+  const router = useRouter();
+  const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [hoveredLink, setHoveredLink] = useState<string | null>(null);
@@ -43,7 +46,8 @@ export default function Navbar() {
   const handleSignOut = async () => {
     try {
       const supabase = createClient();
-      await supabase.auth.signOut();
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) return;
       if (typeof window !== 'undefined') {
         try {
           Object.keys(window.localStorage)
@@ -56,6 +60,10 @@ export default function Navbar() {
       }
       setUser(null);
       setMobileMenuOpen(false);
+      if (pathname?.startsWith('/dashboard')) {
+        router.push('/auth/login');
+      }
+      router.refresh();
     } catch {}
   };
 
@@ -67,14 +75,14 @@ export default function Navbar() {
     { id: 'dashboard', label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, color: 'text-cyan-300' },
   ];
   return (
-    <header className={`fixed top-0 left-0 right-0 w-full z-50 flex justify-center pointer-events-none transition-colors duration-300 ${scrolled ? '' : 'bg-black/80 backdrop-blur-md border-b border-white/5'}`}>
+    <header className={`fixed top-0 left-0 right-0 w-full z-50 flex justify-center pointer-events-none transition-colors duration-300 ${scrolled ? 'bg-black/90 backdrop-blur-xl border-b border-white/10 py-2' : 'bg-black/80 backdrop-blur-md border-b border-white/5'}`}>
       {/* 2026 Layout-Morphing Capsule Pill Container */}
       <motion.div
         layout
         transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.8 }}
         className={`pointer-events-auto flex items-center justify-between transition-all duration-300 ${
           scrolled
-            ? 'mt-3 sm:mt-4 w-[calc(100%-2rem)] max-w-5xl h-16 rounded-full bg-black/85 backdrop-blur-2xl border border-white/20 shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(6,182,212,0.15)] px-6 sm:px-8'
+            ? 'w-[calc(100%-2rem)] max-w-5xl h-14 rounded-full bg-white/[0.04] backdrop-blur-2xl border border-white/20 shadow-[0_12px_40px_rgba(0,0,0,0.85),0_0_24px_rgba(6,182,212,0.15)] px-5 sm:px-7'
             : 'w-full h-20 bg-black/90 border-b border-white/10 backdrop-blur-xl rounded-none px-4 sm:px-8 md:px-12 max-w-7xl mx-auto'
         }`}
       >
@@ -96,7 +104,7 @@ export default function Navbar() {
         <nav
           aria-label="Primary Navigation"
           onMouseLeave={() => setHoveredLink(null)}
-          className="hidden md:flex items-center gap-1 p-1 rounded-full bg-white/[0.03] border border-white/[0.06] relative"
+          className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-white/[0.03] border border-white/[0.06] relative"
         >
           {navLinks.map((link) => {
             const Icon = link.icon;
@@ -157,7 +165,7 @@ export default function Navbar() {
             whileTap={{ scale: 0.9 }}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle Navigation Menu"
-            className="md:hidden p-2.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-all border border-white/10 shrink-0 cursor-pointer"
+            className="lg:hidden p-2.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-all border border-white/10 shrink-0 cursor-pointer"
           >
             {mobileMenuOpen ? <X className="w-5 h-5 text-cyan-400" /> : <Menu className="w-5 h-5 text-white" />}
           </motion.button>
@@ -172,7 +180,7 @@ export default function Navbar() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -15, scale: 0.95 }}
             transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-            className="pointer-events-auto md:hidden absolute top-full left-4 right-4 mt-3 rounded-2xl bg-black/95 backdrop-blur-2xl border border-white/15 p-5 shadow-2xl space-y-4 text-left font-mono"
+            className="pointer-events-auto lg:hidden absolute top-full left-4 right-4 mt-3 rounded-2xl bg-black/95 backdrop-blur-2xl border border-white/15 p-5 shadow-2xl space-y-4 text-left font-mono"
           >
             <div className="space-y-1 pb-3 border-b border-white/10">
               {navLinks.map((link) => {

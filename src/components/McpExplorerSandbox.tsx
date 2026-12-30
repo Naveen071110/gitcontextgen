@@ -5,120 +5,508 @@ import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { RepositoryAnalysisResult } from '@/lib/types';
 import {
-  Server,
   Terminal,
-  Search,
   Code2,
-  FileCode2,
   Lock,
-  Unlock,
   Copy,
   Check,
-  Play,
-  RotateCcw,
-  Sparkles,
   ChevronDown,
   ChevronUp,
   Cpu,
-  Zap,
-  Layers,
   ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  RefreshCw,
-  Sliders,
-  Activity,
-  CheckCircle,
-  ExternalLink,
-  Laptop,
-  TerminalSquare,
   Database,
-  Brain,
-  GitBranch
+  Globe,
+  HardDrive,
+  Info,
+  Sliders,
 } from 'lucide-react';
 
 export interface McpExplorerSandboxProps {
   repo: RepositoryAnalysisResult;
 }
 
-interface McpToolDefinition {
+type ServerKind = 'local' | 'remote';
+
+interface McpToolReference {
   id: string;
   name: string;
   badge: string;
   description: string;
-  inputSchema: Record<string, any>;
-  sampleOutput: (repo: RepositoryAnalysisResult, query?: string) => string;
+  inputSchema: Record<string, unknown>;
+  exampleArgs: (repo: RepositoryAnalysisResult) => Record<string, unknown>;
+  caveat?: string;
 }
 
+const RULE_FORMATS = [
+  'claude',
+  'cursor',
+  'copilot',
+  'windsurf',
+  'universal',
+  'agents',
+  'agent_readme',
+  'wordpress',
+] as const;
+
+const MEMORY_CATEGORIES = ['architecture', 'bug_fix', 'convention', 'env_config'] as const;
+
+/**
+ * Mirrors mcp-server/src/index.ts (gitcontextgen-mcp, protocol 2024-11-05, 11 tools).
+ * Kept strictly in sync with the standalone stdio server definitions.
+ */
+const LOCAL_STDIO_TOOLS: McpToolReference[] = [
+  {
+    id: 'local_analyze',
+    name: 'gitcontextgen_analyze',
+    badge: 'Repo Scanner',
+    description:
+      'Parses a local repository directory or public GitHub URL and returns a codebase manifest, indexed file hierarchy, primary entrypoints, runtime ecosystems, execution scripts, and package dependencies.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Absolute local directory path (e.g., "." or "C:/projects/app") or public GitHub URL.',
+        },
+        exclude: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional custom glob patterns or directory names to ignore during scanning.',
+        },
+      },
+      required: ['path'],
+    },
+    exampleArgs: () => ({ path: '.' }),
+  },
+  {
+    id: 'local_get_rules',
+    name: 'gitcontextgen_get_rules',
+    badge: 'Rule Generator',
+    description:
+      'Evaluates the target codebase tech stack and returns instruction rules for the requested AI format (claude, cursor, copilot, windsurf, universal, agents, agent_readme, or wordpress).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target local repository path or public GitHub URL.',
+        },
+        format: {
+          type: 'string',
+          enum: [...RULE_FORMATS],
+          description: 'Target instruction format standard (e.g. claude, cursor, wordpress).',
+        },
+      },
+      required: ['path', 'format'],
+    },
+    exampleArgs: () => ({ path: '.', format: 'claude' }),
+  },
+  {
+    id: 'local_get_architecture',
+    name: 'gitcontextgen_get_architecture',
+    badge: 'Architecture Map',
+    description:
+      'Maps directory boundaries and detected layers into Mermaid.js code blocks and Kroki SVG/PNG links.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        style: {
+          type: 'string',
+          description: 'Visual layout style preset (default: "layered").',
+        },
+      },
+      required: ['path'],
+    },
+    exampleArgs: () => ({ path: '.', style: 'layered' }),
+  },
+  {
+    id: 'local_get_changelog',
+    name: 'gitcontextgen_get_changelog',
+    badge: 'Git History',
+    description:
+      'Reads local git commit history and formats commit logs into developer or marketing release notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Local repository directory path.',
+        },
+        from_commit: {
+          type: 'string',
+          description: 'Optional starting git commit SHA or tag anchor.',
+        },
+        tone: {
+          type: 'string',
+          enum: ['developer', 'marketing'],
+          description: 'Audience tone for synthesized release notes.',
+        },
+      },
+      required: ['path'],
+    },
+    exampleArgs: () => ({ path: '.', tone: 'developer' }),
+    caveat: 'Requires a local cloned git repository path. HTTP/HTTPS GitHub URLs are rejected by the changelog engine.',
+  },
+  {
+    id: 'local_remember',
+    name: 'gitcontextgen_remember',
+    badge: 'Local Memory Write',
+    description:
+      'Records an architectural decision, convention, bug fix, or environment note into local .gitcontextgen/memory.db (or atomic .gitcontextgen/memory.json fallback when node:sqlite is unavailable).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        topic: {
+          type: 'string',
+          description: 'Concise title or concept for this memory (e.g. "Stripe Webhook Idempotency", "ESM import aliases").',
+        },
+        category: {
+          type: 'string',
+          enum: [...MEMORY_CATEGORIES],
+          description: 'Memory classification category.',
+        },
+        decision_summary: {
+          type: 'string',
+          description: 'Summary of the technical or architectural decision reached.',
+        },
+        code_rationale: {
+          type: 'string',
+          description: 'Rationale explaining why this decision was made and constraints to uphold.',
+        },
+        content: {
+          type: 'string',
+          description: 'Additional code snippets, diffs, or implementation context.',
+        },
+        source_agent: {
+          type: 'string',
+          description: 'Originating AI coding agent identifier (e.g. "claude-code", "cursor", "windsurf").',
+        },
+      },
+      required: ['path', 'topic', 'category'],
+    },
+    exampleArgs: () => ({
+      path: '.',
+      topic: 'API input validation',
+      category: 'architecture',
+      decision_summary: 'Validate external payloads on the server before persistence.',
+    }),
+  },
+  {
+    id: 'local_recall',
+    name: 'gitcontextgen_recall',
+    badge: 'Local Memory Query',
+    description:
+      'Queries persistent agent memories and architectural decisions stored locally for the target repository.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        query: {
+          type: 'string',
+          description: 'Optional keyword or phrase to search within memory topics and content.',
+        },
+        category: {
+          type: 'string',
+          enum: [...MEMORY_CATEGORIES],
+          description: 'Optional category filter.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum number of memories to return (default: 10, max: 50).',
+        },
+      },
+      required: ['path'],
+    },
+    exampleArgs: () => ({ path: '.', query: 'validation', limit: 10 }),
+  },
+  {
+    id: 'local_get_context',
+    name: 'gitcontextgen_get_context',
+    badge: 'Unified Context',
+    description:
+      'Combines repository manifest, architecture topology, format rules, and stored local memories into a single context response.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        category: {
+          type: 'string',
+          enum: [...MEMORY_CATEGORIES],
+          description: 'Optional category filter for relevant agent memories.',
+        },
+        format: {
+          type: 'string',
+          enum: [...RULE_FORMATS],
+          description: 'Rule format standard to embed in the unified context (default: "universal").',
+        },
+        owner: {
+          type: 'string',
+          description: 'Optional repository owner name.',
+        },
+        repo: {
+          type: 'string',
+          description: 'Optional repository name.',
+        },
+      },
+    },
+    exampleArgs: () => ({ path: '.', format: 'universal' }),
+  },
+  {
+    id: 'local_get_topology',
+    name: 'gitcontextgen_get_topology',
+    badge: 'Topology Map',
+    description:
+      'Maps repository directory boundaries and detected layers into Mermaid.js code blocks and Kroki SVG/PNG links.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        owner: {
+          type: 'string',
+          description: 'Repository owner (used if path is not specified).',
+        },
+        repo: {
+          type: 'string',
+          description: 'Repository name (used if path is not specified).',
+        },
+        style: {
+          type: 'string',
+          description: 'Visual layout style preset (default: "layered").',
+        },
+      },
+    },
+    exampleArgs: () => ({ path: '.', style: 'layered' }),
+  },
+  {
+    id: 'local_get_client_handoff',
+    name: 'gitcontextgen_get_client_handoff',
+    badge: 'Handoff Notes',
+    description:
+      'Reads local git commit history and formats commit logs into commercial handoff release notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Local repository directory path or GitHub URL.',
+        },
+        owner: {
+          type: 'string',
+          description: 'Repository owner (optional).',
+        },
+        repo: {
+          type: 'string',
+          description: 'Repository name (optional).',
+        },
+        from_commit: {
+          type: 'string',
+          description: 'Optional starting git commit SHA or tag anchor.',
+        },
+        tone: {
+          type: 'string',
+          enum: ['developer', 'marketing'],
+          description: 'Audience tone for synthesized release notes (default: "marketing").',
+        },
+      },
+    },
+    exampleArgs: () => ({ path: '.', tone: 'marketing' }),
+    caveat: 'Requires a local cloned git repository path. HTTP/HTTPS URLs are rejected by the changelog engine.',
+  },
+  {
+    id: 'local_export_data',
+    name: 'gitcontextgen_export_data',
+    badge: 'Data Export',
+    description:
+      'Exports repository analysis, detected metadata, generated rules, and local memories as JSON or Markdown.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path or GitHub URL.',
+        },
+        owner: {
+          type: 'string',
+          description: 'Repository owner (optional).',
+        },
+        repo: {
+          type: 'string',
+          description: 'Repository name (optional).',
+        },
+        format: {
+          type: 'string',
+          enum: ['json', 'markdown', 'summary'],
+          description: 'Export format standard (default: "json").',
+        },
+      },
+    },
+    exampleArgs: () => ({ path: '.', format: 'json' }),
+    caveat: 'Schema lists "summary", but the current server handler outputs JSON for any format other than "markdown".',
+  },
+  {
+    id: 'local_list_memories',
+    name: 'gitcontextgen_list_memories',
+    badge: 'Local Memory List',
+    description:
+      'Lists stored agent memories from the local repository memory database with optional category filtering and pagination.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Target repository path (optional, defaults to current working directory).',
+        },
+        category: {
+          type: 'string',
+          description: 'Optional category filter (e.g., "architecture", "bug_fix", "convention", "env_config").',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum number of memories to return (default: 50).',
+        },
+      },
+    },
+    exampleArgs: () => ({ path: '.', limit: 50 }),
+  },
+];
+
+/**
+ * Mirrors src/app/api/mcp/route.ts (gitcontextgen-cloud, protocol 2024-11-05, 4 tools).
+ * Kept strictly in sync with the remote Streamable HTTP MCP endpoint.
+ */
+const REMOTE_HTTP_TOOLS: McpToolReference[] = [
+  {
+    id: 'remote_list_projects',
+    name: 'gitcontextgen_list_projects',
+    badge: 'Cloud Workspace',
+    description: 'List repositories saved in your GitContextGen Second Brain workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    exampleArgs: () => ({}),
+  },
+  {
+    id: 'remote_get_context',
+    name: 'gitcontextgen_get_context',
+    badge: 'Cloud Primer',
+    description:
+      'Retrieve a token-efficient Universal LLM Primer (stack, file structure, architectural rules, and persistent project memories) for any saved or public GitHub repository.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repo_key: {
+          type: 'string',
+          description: 'Repository identifier in "owner/repo" format (e.g. "vercel/next.js") or full GitHub URL.',
+        },
+        project_id: {
+          type: 'string',
+          description: 'Optional saved project UUID from gitcontextgen_list_projects.',
+        },
+      },
+    },
+    exampleArgs: (r) => ({ repo_key: `${r.owner}/${r.repo}` }),
+  },
+  {
+    id: 'remote_recall',
+    name: 'gitcontextgen_recall',
+    badge: 'Cloud Memory Query',
+    description:
+      'Search persistent project memories (architectural decisions, bug fixes, conventions, env configs) across sessions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repo_key: {
+          type: 'string',
+          description: 'Optional "owner/repo" filter.',
+        },
+        query: {
+          type: 'string',
+          description: 'Optional keyword filter across memory topic and content.',
+        },
+        category: {
+          type: 'string',
+          enum: [...MEMORY_CATEGORIES],
+          description: 'Optional category filter.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Max entries to return (1-50, default 15).',
+        },
+      },
+    },
+    exampleArgs: (r) => ({ repo_key: `${r.owner}/${r.repo}`, limit: 15 }),
+  },
+  {
+    id: 'remote_remember',
+    name: 'gitcontextgen_remember',
+    badge: 'Cloud Memory Write',
+    description:
+      'Saves a persistent architectural decision, bug fix, or convention to your GitContextGen Second Brain (best-effort secret redaction applied before storage).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repo_key: {
+          type: 'string',
+          description: 'Repository identifier in "owner/repo" format.',
+        },
+        topic: {
+          type: 'string',
+          description: 'Concise topic or rule title (max 160 chars).',
+        },
+        category: {
+          type: 'string',
+          enum: [...MEMORY_CATEGORIES],
+          description: 'Memory category (defaults to "architecture").',
+        },
+        content: {
+          type: 'string',
+          description: 'Decision details or constraint (max 4000 chars). Secrets are automatically redacted.',
+        },
+        commit_sha: {
+          type: 'string',
+          description: 'Optional commit hash associated with this decision.',
+        },
+        source_agent: {
+          type: 'string',
+          description: 'Optional client identifier (e.g. "claude-desktop", "cursor", "chatgpt").',
+        },
+      },
+      required: ['repo_key', 'topic', 'content'],
+    },
+    exampleArgs: (r) => ({
+      repo_key: `${r.owner}/${r.repo}`,
+      topic: 'API input validation',
+      category: 'architecture',
+      content: 'Validate external payloads on the server before persistence.',
+    }),
+  },
+];
+
 export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
-  // Interactive Browser Preview State (browsers cannot directly inspect local stdio processes)
-  const [isDaemonLive, setIsDaemonLive] = useState<boolean>(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  // 3-Step Interactive Onboarding Assistant State
   const [onboardingStep, setOnboardingStep] = useState<1 | 2 | 3>(1);
-  const [mockTerminalStep1, setMockTerminalStep1] = useState<boolean>(false);
-  const [mockTerminalStep2, setMockTerminalStep2] = useState<boolean>(false);
-
-  // Simulated Handshake Preview State
-  const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
-  const [diagnosticReport, setDiagnosticReport] = useState<{
-    status: 'success' | 'offline';
-    timestamp: string;
-    transport: string;
-    protocol: string;
-    repoScope: string;
-    toolsCount: number;
-  } | null>(null);
-
-  const handleTestConnection = () => {
-    setIsTestingConnection(true);
-    setTimeout(() => {
-      setIsTestingConnection(false);
-      if (!isDaemonLive) {
-        setDiagnosticReport({
-          status: 'offline',
-          timestamp: new Date().toLocaleTimeString(),
-          transport: 'Simulated Disconnected State',
-          protocol: 'stdio transport stopped',
-          repoScope: `${repo.owner}/${repo.repo}`,
-          toolsCount: 0,
-        });
-      } else {
-        setDiagnosticReport({
-          status: 'success',
-          timestamp: new Date().toLocaleTimeString(),
-          transport: 'stdio (Simulated UI Preview)',
-          protocol: 'JSON-RPC 2.0 (MCP 2024-11-05)',
-          repoScope: `${repo.owner}/${repo.repo}`,
-          toolsCount: 11,
-        });
-      }
-    }, 350);
-  };
-
-  // Tools Accordion State
-  const [expandedTool, setExpandedTool] = useState<string | null>('gitcontextgen_analyze');
-
-  // Sandbox Query State
-  const [queryInput, setQueryInput] = useState<string>(
-    repo.monetizableOutputs?.framework === 'WordPress'
-      ? 'Find where database connection queries are escaping'
-      : 'Generate a structural map for Next.js folder routes'
-  );
-  const [selectedTool, setSelectedTool] = useState<string>('gitcontextgen_analyze');
-  const [isExecuting, setIsExecuting] = useState<boolean>(false);
-  const [executionResult, setExecutionResult] = useState<{
-    callJson: string;
-    responsePayload: string;
-    tokensSaved: number;
-    latencyMs: number;
-    cacheHit: boolean;
-    timestamp: string;
-  } | null>(null);
-
-  // Setup Config Helper Tab State
-  const [setupTab, setSetupTab] = useState<'claude-code' | 'claude-desktop' | 'cursor'>('claude-code');
+  const [setupTab, setSetupTab] = useState<'claude-code' | 'claude-desktop' | 'cursor' | 'remote-http'>('claude-code');
+  const [serverKind, setServerKind] = useState<ServerKind>('local');
+  const [expandedTool, setExpandedTool] = useState<string | null>('local_analyze');
 
   const handleCopy = (text: string, key: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -128,337 +516,20 @@ export default function McpExplorerSandbox({ repo }: McpExplorerSandboxProps) {
     }
   };
 
-  const cliSnippet = 'npx -y @gitcontextgen/core mcp';
-
-  // Defined MCP Tools
-  const tools: McpToolDefinition[] = [
-    {
-      id: 'gitcontextgen_analyze',
-      name: 'gitcontextgen_analyze',
-      badge: 'Repo Scanner',
-      description: 'Analyzes a local directory or public GitHub URL and returns indexed file trees, detected dependencies, manifests, and truncation notices.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description: 'Semantic concept, symbol name, or architectural question (e.g., "auth middleware", "database queries")',
-          },
-          scope: {
-            type: 'string',
-            enum: ['all', 'controllers', 'models', 'routes', 'security'],
-            description: 'Boundary restriction filter for token optimization.',
-          },
-        },
-        required: ['query'],
-      },
-      sampleOutput: (r, q) => {
-        const queryTerm = (q || 'database queries').toLowerCase();
-        const framework = r.monetizableOutputs?.framework || 'Next.js';
-        return `### 🔍 MCP Query Results: "${queryTerm}"
-- **Repository Scope**: \`${r.owner}/${r.repo}\` (${framework})
-- **Index Status**: L2 Disk Cache Active (342 symbols resolved)
-
-#### 1. Relevant AST Hierarchy
-\`\`\`typescript
-// Matched symbol boundary: [${queryTerm}]
-// Source: src/lib/db.ts
-export async function executeQuery(sql: string, params: unknown[]) {
-  // Enforces parametrized late-escaping WPCS/PostgreSQL standards
-  const sanitized = sanitizeInputs(params);
-  return connectionPool.query(sql, sanitized);
-}
-\`\`\`
-
-#### 2. Architectural Guardrail Invariant
-> Enforce: Never bypass parametrized queries or expose raw connection pool handlers to client routes.`;
-      },
-    },
-    {
-      id: 'gitcontextgen_get_topology',
-      name: 'gitcontextgen_get_topology',
-      badge: 'Topology Engine',
-      description: 'Returns repository directory layout, module boundaries, API routes, and entry-point structure.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: {
-            type: 'string',
-            description: 'Target directory path (defaults to root ".").',
-          },
-          depth: {
-            type: 'number',
-            description: 'Maximum recursion depth (1-5).',
-          },
-        },
-        required: ['path'],
-      },
-      sampleOutput: (r) => {
-        return `### 🌳 AST Codebase Hierarchy — ${r.repo}
-\`\`\`text
-${r.fileTreeSummary ? r.fileTreeSummary.split('\n').slice(0, 12).join('\n') : `src/
-├── app/
-│   ├── api/
-│   │   └── analyze/route.ts (Edge API)
-│   ├── dashboard/
-│   │   └── page.tsx (Client Controller)
-│   └── layout.tsx (Root Provider)
-├── components/
-│   ├── RepoWorkspaceView.tsx (Canonical 5-Tab)
-│   └── MermaidDiagram.tsx (SVG Fallback)
-└── lib/
-    ├── analyzer/engine.ts (Monetization Orchestrator)
-    └── db.ts (Resilient Dual-Mode Store)`}
-\`\`\`
-- **Module Count**: 14 files indexed
-- **Entrypoint**: \`src/app/page.tsx\`
-- **Primary Runtime**: Edge Runtime & Node.js 20+`;
-      },
-    },
-    {
-      id: 'gitcontextgen_get_rules',
-      name: 'gitcontextgen_get_rules',
-      badge: 'Rule Compiler',
-      description: 'Generates architectural constraints and framework-specific rules (CLAUDE.md, .cursor/rules/*.mdc with alwaysApply: true, AGENTS.md, or WordPress WPCS).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          framework: {
-            type: 'string',
-            enum: ['Next.js', 'WordPress', 'Laravel', 'Generic'],
-            description: 'Target framework dialect.',
-          },
-          format: {
-            type: 'string',
-            enum: ['mdc', 'claude', 'agents'],
-            description: 'Specification delivery format.',
-          },
-        },
-        required: ['framework'],
-      },
-      sampleOutput: (r) => {
-        const rules = r.monetizableOutputs?.cursorRules?.[0]?.content;
-        return rules ? rules.slice(0, 480) + '\n\n# ... [Full Rule Specification Active]' : `---
-description: ${r.repo} Architectural Guardrails
-globs: *
-alwaysApply: true
----
-# Strict Framework Invariants
-1. Enforce pure React 19 functional patterns with TypeScript strict typing.
-2. Route controllers must isolate server-side DB transactions from client boundaries.`;
-      },
-    },
-    {
-      id: 'gitcontextgen_get_architecture',
-      name: 'gitcontextgen_get_architecture',
-      badge: 'Architecture Map',
-      description: 'Generates Mermaid.js dependency and architecture diagrams (plus Kroki SVG/PNG links) matched to the detected ecosystem.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          targets: {
-            type: 'array',
-            items: { type: 'string' },
-            description: 'Relative paths to rule targets (e.g. [".cursor/rules/project.mdc", "CLAUDE.md"]).',
-          },
-          force: {
-            type: 'boolean',
-            description: 'Bypass stale lock files if agent PID is dead.',
-          },
-        },
-        required: ['targets'],
-      },
-      sampleOutput: (r) => {
-        return `### 🔒 Synchronization Invariant Lock Protocol
-- **Target Files**: \`.cursor/rules/project-rules.mdc\`, \`CLAUDE.md\`
-- **Status**: Lock Acquired (PID: 4892)
-- **Hash**: \`sha256:7f4a2d8b1c9e...\`
-- **Result**: 2 files written successfully in 3.4ms with zero race conditions.`;
-      },
-    },
-    {
-      id: 'gitcontextgen_remember',
-      name: 'gitcontextgen_remember',
-      badge: 'SQLite Memory Writer',
-      description: 'Explicitly records an architectural decision, convention, bug resolution, or environment invariant into the zero-cost local SQLite engine (.gitcontextgen/memory.db).',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: {
-            type: 'string',
-            description: 'Target repository path (defaults to current working directory).',
-          },
-          topic: {
-            type: 'string',
-            description: 'Concise concept or invariant title (e.g., "PostgreSQL Connection Pooling").',
-          },
-          category: {
-            type: 'string',
-            enum: ['architecture', 'bug_fix', 'convention', 'env_config'],
-            description: 'Memory classification category.',
-          },
-          decision_summary: {
-            type: 'string',
-            description: 'Summary of the architectural or technical decision reached.',
-          },
-          code_rationale: {
-            type: 'string',
-            description: 'Rationale explaining constraints and why this approach was chosen.',
-          },
-        },
-        required: ['topic', 'category'],
-      },
-      sampleOutput: (r, q) => {
-        const topic = q || 'PostgreSQL Connection Pooling & Transaction Isolation';
-        return `### 🧠 SQLite Memory Recorded
-- **Status**: Committed to \`.gitcontextgen/memory.db\` (0.42ms)
-- **ID**: \`mem_k8s2x_9f2\`
-- **Repo ID**: \`${r.owner}/${r.repo}\`
-- **Category**: \`architecture\`
-- **Topic**: "${topic}"
-- **Decision**: Centralized all connection pooling in src/lib/db.ts with strict 20-client ceiling and late-escaped parameterized statements.
-- **Rationale**: Mitigates Cloudflare / Node serverless socket exhaustion during concurrent agent refactoring.
-- **Source Agent**: \`claude-code-cli\``;
-      },
-    },
-    {
-      id: 'gitcontextgen_recall',
-      name: 'gitcontextgen_recall',
-      badge: 'Sub-5ms Memory Recall',
-      description: 'Queries persistent agent memories and architectural decisions from local SQLite database using indexed composite lookups.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: {
-            type: 'string',
-            description: 'Target repository path.',
-          },
-          query: {
-            type: 'string',
-            description: 'Keyword search matching topics, decisions, or code rationale.',
-          },
-          category: {
-            type: 'string',
-            enum: ['architecture', 'bug_fix', 'convention', 'env_config'],
-            description: 'Category filter for targeted memory retrieval.',
-          },
-          limit: {
-            type: 'number',
-            description: 'Maximum number of memories to return (default: 10).',
-          },
-        },
-        required: ['path'],
-      },
-      sampleOutput: (r, q) => {
-        const queryTerm = q || 'connection pooling';
-        return `### ⚡ SQLite Memory Recall Results (Latency: 0.74ms)
-- **Query**: "${queryTerm}"
-- **Index Utilized**: \`idx_repo_topic\` & \`idx_repo_category\`
-- **Matches Found**: 2 persistent records
-
-#### Record 1: [architecture] Database Connection Pooling Invariant
-- **Stored**: 2 hours ago by \`cursor-composer\`
-- **Decision**: Always import db from \`@/lib/db\` — never instantiate direct pool clients in route handlers.
-- **Code Rationale**: Prevents connection exhaustion in serverless edge runtimes.
-
-#### Record 2: [bug_fix] Resolved Edge Timeout in API Analyze Route
-- **Stored**: 1 day ago by \`auto_git_observer\`
-- **Decision**: Wrapped analysis stream in AbortController with 45s hard ceiling.`;
-      },
-    },
-    {
-      id: 'gitcontextgen_get_context',
-      name: 'gitcontextgen_get_context',
-      badge: 'Unified Brain Priming',
-      description: 'Synthesizes a unified high-density context snapshot combining repository manifest, architecture topology, active rules, and recent memories for instant agent priming.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: {
-            type: 'string',
-            description: 'Target repository path or GitHub URL.',
-          },
-          category: {
-            type: 'string',
-            enum: ['architecture', 'bug_fix', 'convention', 'env_config'],
-            description: 'Optional category filter.',
-          },
-          format: {
-            type: 'string',
-            enum: ['claude', 'cursor', 'copilot', 'windsurf', 'universal', 'agents'],
-            description: 'Rule format standard (default: "universal").',
-          },
-        },
-        required: ['path'],
-      },
-      sampleOutput: (r) => {
-        return `### 🌐 Unified Agent Context Priming Snapshot
-\`\`\`json
-{
-  "repository": "${r.owner}/${r.repo}",
-  "ecosystem": "${r.monetizableOutputs?.framework || 'Next.js 15 App Router'}",
-  "architecture_summary": {
-    "total_modules": ${r.fileTreeSummary ? r.fileTreeSummary.split('\n').length : 14},
-    "entrypoint": "src/app/page.tsx",
-    "diagram_type": "Mermaid C4 Architecture"
-  },
-  "active_rules_format": "universal",
-  "memory_engine": {
-    "status": "active",
-    "db": ".gitcontextgen/memory.db",
-    "total_invariants": 6,
-    "recent_decisions": [
-      "Strict parameter binding in DB layer",
-      "Centralized Mutex file locks for multi-agent writes",
-      "Zero-latency L2 caching for AST queries"
-    ]
-  }
-}
-\`\`\``;
-      },
-    },
-  ];
-
-  // Execute Simulated Query
-  const runSandboxQuery = () => {
-    setIsExecuting(true);
-    setExecutionResult(null);
-
-    const activeToolDef = tools.find((t) => t.id === selectedTool) || tools[0];
-
-    setTimeout(() => {
-      const callObj = {
-        jsonrpc: '2.0',
-        method: 'tools/call',
-        params: {
-          name: activeToolDef.name,
-          arguments: {
-            query: queryInput,
-            scope: 'security',
-          },
-        },
-        id: Math.floor(Math.random() * 1000) + 1,
-      };
-
-      const payload = activeToolDef.sampleOutput(repo, queryInput);
-
-      setExecutionResult({
-        callJson: JSON.stringify(callObj, null, 2),
-        responsePayload: payload,
-        tokensSaved: 2400 + Math.floor(Math.random() * 800),
-        latencyMs: Number((3.2 + Math.random() * 2.8).toFixed(2)),
-        cacheHit: true,
-        timestamp: new Date().toISOString(),
-      });
-      setIsExecuting(false);
-    }, 450);
+  const handleSwitchServer = (kind: ServerKind) => {
+    setServerKind(kind);
+    setExpandedTool(kind === 'local' ? 'local_analyze' : 'remote_list_projects');
   };
 
-  // Pre-formatted Setup Codes
+  const activeTools = serverKind === 'local' ? LOCAL_STDIO_TOOLS : REMOTE_HTTP_TOOLS;
+  const cliSnippet = 'npx -y @gitcontextgen/core mcp';
+  const endpointOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const remoteEndpoint = endpointOrigin ? `${endpointOrigin}/api/mcp` : '/api/mcp';
+
   const claudeCodeJson = JSON.stringify(
     {
       mcpServers: {
-        [`gitcontextgen-${repo.repo}`]: {
+        gitcontextgen: {
           command: 'npx',
           args: ['-y', '@gitcontextgen/core', 'mcp'],
         },
@@ -468,115 +539,65 @@ alwaysApply: true
     2
   );
 
-  const claudeDesktopJson = JSON.stringify(
-    {
-      mcpServers: {
-        [repo.repo]: {
-          command: 'npx',
-          args: ['-y', '@gitcontextgen/core', 'mcp'],
-        },
-      },
-    },
-    null,
-    2
-  );
-
-  const cursorMcpJson = JSON.stringify(
-    {
-      mcpServers: {
-        [`gitcontextgen-${repo.repo}`]: {
-          command: 'npx',
-          args: ['-y', '@gitcontextgen/core', 'mcp'],
-        },
-      },
-    },
-    null,
-    2
-  );
+  const claudeDesktopJson = claudeCodeJson;
+  const cursorMcpJson = claudeCodeJson;
 
   const cursorSetupText = `1. Open Cursor Settings (Cmd+, or Ctrl+,)
 2. Navigate to: Features > MCP Servers
 3. Click "Add New MCP Server"
-4. Name: gitcontextgen-${repo.repo}
+4. Name: gitcontextgen
 5. Type: command
 6. Command: npx -y @gitcontextgen/core mcp`;
 
+  const remoteHttpConfigJson = JSON.stringify(
+    {
+      mcpServers: {
+        'gitcontextgen-cloud': {
+          url: remoteEndpoint,
+          headers: {
+            Authorization: 'Bearer <YOUR_GCG_MCP_TOKEN>',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+
   return (
     <div className="space-y-6 text-[#c9d1d9] font-sans">
-      {/* 1. Live Heartbeat Bar */}
+      {/* 1. Reference Header Bar (Honest: no simulated live daemon status) */}
       <div className="p-4 sm:p-5 rounded-xl border border-[#30363d] bg-[#161b22] shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <button
-            onClick={() => setIsDaemonLive(!isDaemonLive)}
-            title="Click to toggle simulated live/offline daemon state"
-            className="cursor-pointer group flex items-center gap-1.5 focus:outline-none"
-          >
-            <span className="relative flex h-3.5 w-3.5">
-              {isDaemonLive ? (
-                <>
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#3fb950] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-[#3fb950]" />
-                </>
-              ) : (
-                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-[#8b949e]" />
-              )}
-            </span>
-          </button>
-
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-lg bg-[#21262d] border border-[#30363d] flex items-center justify-center text-[#58a6ff] shrink-0">
+            <Info className="w-4 h-4" />
+          </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-mono font-bold text-[#f0f6fc]">
-                Local Stdio MCP Command:
+                MCP Configuration &amp; Tool Reference
               </span>
-              {isDaemonLive ? (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#238636]/20 border border-[#2ea043]/40 text-[#3fb950] font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" /> Preview Ready
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#21262d] border border-[#30363d] text-[#8b949e] flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#8b949e]" /> Disconnected Preview
-                </span>
-              )}
-              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#0d1117] border border-[#30363d] text-[#58a6ff]">
-                Transport: stdio (local)
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#0d1117] border border-[#30363d] text-[#8b949e]">
+                Static reference — no live connection check
               </span>
             </div>
-            <p className="text-[11px] text-[#8b949e] font-mono mt-1">
-              Protocol 2024-11-05 • 11 stdio tools locally (or use your Dashboard Bearer token for 4 remote /api/mcp tools)
+            <p className="text-[11px] text-[#8b949e] font-mono mt-1 leading-relaxed">
+              Browsers cannot connect to or inspect local stdio MCP processes. Protocol 2024-11-05 • Local stdio exposes 11 tools; Remote HTTP <code className="text-[#c9d1d9]">/api/mcp</code> exposes 4 tools.
             </p>
           </div>
         </div>
 
-        {/* Simulated JSON-RPC Schema Check & Valid CLI launch snippet */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleTestConnection}
-            disabled={isTestingConnection}
-            className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-mono font-semibold transition flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-            title="Preview expected JSON-RPC MCP protocol payload in-browser"
-          >
-            {isTestingConnection ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>Simulating...</span>
-              </>
-            ) : (
-              <>
-                <Zap className="w-3.5 h-3.5 text-yellow-300" />
-                <span>Preview MCP Handshake</span>
-              </>
-            )}
-          </button>
-
-          <div className="flex items-center px-3 py-1.5 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs font-mono text-[#58a6ff] overflow-x-auto">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center px-3 py-1.5 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs font-mono text-[#58a6ff] overflow-x-auto max-w-full">
             <span className="text-[#8b949e] mr-1.5">$</span>
             <span className="whitespace-nowrap">{cliSnippet}</span>
           </div>
           <button
+            type="button"
             onClick={() => handleCopy(cliSnippet, 'cli-snippet')}
             className="p-2 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-[#c9d1d9] transition shrink-0 cursor-pointer"
-            title="Copy command"
+            aria-label="Copy local MCP CLI command"
+            title="Copy local MCP CLI command"
           >
             {copiedKey === 'cli-snippet' ? (
               <Check className="w-4 h-4 text-[#3fb950]" />
@@ -587,302 +608,169 @@ alwaysApply: true
         </div>
       </div>
 
-      {/* Connection Diagnostic Handshake Modal / Banner */}
-      <AnimatePresence>
-        {diagnosticReport && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className={`p-4 rounded-xl border text-xs font-mono ${
-              diagnosticReport.status === 'success'
-                ? 'bg-[#161b22] border-[#2ea043]/50 text-[#c9d1d9]'
-                : 'bg-[#161b22] border-[#f85149]/50 text-[#c9d1d9]'
-            }`}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#30363d] mb-3">
-              <div className="flex items-center gap-2">
-                {diagnosticReport.status === 'success' ? (
-                  <CheckCircle className="w-4 h-4 text-[#3fb950]" />
-                ) : (
-                  <ShieldCheck className="w-4 h-4 text-[#f85149]" />
-                )}
-                <span className="font-bold text-[#f0f6fc]">
-                  {diagnosticReport.status === 'success'
-                    ? 'MCP Protocol Preview (Browser Simulation — Run CLI Locally to Verify)'
-                    : 'MCP Preview: Simulated Offline State'}
-                </span>
-                <span className="text-[10px] text-[#8b949e]">
-                  ({diagnosticReport.timestamp})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDiagnosticReport(null)}
-                className="text-[#8b949e] hover:text-[#f0f6fc] text-xs cursor-pointer"
-              >
-                ✕ Close
-              </button>
+      {/* 2. Explicit Distinction: Local Stdio MCP vs Remote HTTP MCP */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="p-4 sm:p-5 rounded-xl border border-[#30363d] bg-[#161b22] space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-[#3fb950]" />
+              <h4 className="text-sm font-semibold text-[#f0f6fc]">
+                Local Stdio MCP (<code className="text-xs font-mono text-[#58a6ff]">gitcontextgen-mcp</code>)
+              </h4>
             </div>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#0d1117] border border-[#30363d] text-[#c9d1d9]">
+              11 tools • stdio
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-xs text-[#8b949e] font-mono leading-relaxed">
+            <li>• Runs on your machine via <code className="text-[#c9d1d9]">@gitcontextgen/core</code> (Node.js &gt;= 22.12.0).</li>
+            <li>• Free locally with no license key required; no outbound calls unless you pass a GitHub URL or configure a license key.</li>
+            <li>• Uses local repository <code className="text-[#c9d1d9]">path</code> (or public GitHub URL where supported).</li>
+            <li>• Stores memories in <code className="text-[#c9d1d9]">.gitcontextgen/memory.db</code> (<code className="text-[#c9d1d9]">node:sqlite</code>) with atomic <code className="text-[#c9d1d9]">memory.json</code> fallback; no automatic cloud sync.</li>
+            <li>• Uses atomic lockfiles (<code className="text-[#c9d1d9]">fs.openSync(&apos;wx&apos;)</code>), PID liveness checks (<code className="text-[#c9d1d9]">process.kill(pid, 0)</code>), and a 30s stale threshold.</li>
+          </ul>
+        </div>
 
-            {diagnosticReport.status === 'success' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">TRANSPORT MODE</div>
-                  <div className="text-[#3fb950] font-bold mt-0.5 flex items-center gap-1">
-                    <Check className="w-3 h-3" /> {diagnosticReport.transport}
-                  </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">Browsers cannot probe local stdio</div>
-                </div>
+        <div className="p-4 sm:p-5 rounded-xl border border-[#30363d] bg-[#161b22] space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#58a6ff]" />
+              <h4 className="text-sm font-semibold text-[#f0f6fc]">
+                Remote HTTP MCP (<code className="text-xs font-mono text-[#58a6ff]">gitcontextgen-cloud</code>)
+              </h4>
+            </div>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#0d1117] border border-[#30363d] text-[#c9d1d9]">
+              4 tools • /api/mcp
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-xs text-[#8b949e] font-mono leading-relaxed">
+            <li>• Hosted JSON-RPC 2.0 endpoint at <code className="text-[#c9d1d9]">{remoteEndpoint}</code>.</li>
+            <li>• Requires a revocable Bearer token (<code className="text-[#c9d1d9]">gcg_mcp_...</code> from <code className="text-[#c9d1d9]">/dashboard</code>) or same-origin session cookie.</li>
+            <li>• Uses <code className="text-[#c9d1d9]">repo_key</code> (<code className="text-[#c9d1d9]">owner/repo</code>) instead of a local filesystem <code className="text-[#c9d1d9]">path</code>.</li>
+            <li>• Reads/writes user-owned Supabase <code className="text-[#c9d1d9]">project_memories</code> (separate from local SQLite).</li>
+            <li>• Calling <code className="text-[#c9d1d9]">gitcontextgen_get_context</code> on an uncached repo fetches public GitHub metadata server-side.</li>
+          </ul>
+        </div>
+      </div>
 
-                <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">PROTOCOL SCHEMA</div>
-                  <div className="text-[#58a6ff] font-bold mt-0.5">
-                    {diagnosticReport.protocol}
-                  </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">JSON-RPC 2.0 Compliant</div>
-                </div>
-
-                <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">TARGET REPOSITORY</div>
-                  <div className="text-[#d2a8ff] font-bold mt-0.5 truncate">
-                    {diagnosticReport.repoScope}
-                  </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">Run in local repo root</div>
-                </div>
-
-                <div className="p-2.5 rounded bg-[#0d1117] border border-[#30363d]">
-                  <div className="text-[10px] text-[#8b949e]">STDIO TOOL CONTRACT</div>
-                  <div className="text-[#3fb950] font-bold mt-0.5">
-                    {diagnosticReport.toolsCount} Stdio Tools Available
-                  </div>
-                  <div className="text-[10px] text-[#8b949e] mt-1">Verify locally: gitcontextgen doctor</div>
-                </div>
-              </div>
-            ) : (
-              <div className="p-3 rounded bg-[#0d1117] border border-[#f85149]/30 text-[#f85149] space-y-1">
-                <p>Simulated offline preview active.</p>
-                <p className="text-[#8b949e] text-[11px]">
-                  Run the real local server in your project root via: <code className="text-[#58a6ff]">{cliSnippet}</code>
-                </p>
-              </div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 2. Interactive 3-Step MCP Onboarding Assistant */}
+      {/* 3. Setup Guide (Single Consolidated Section — no duplicate blocks) */}
       <div className="rounded-xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-xl">
         <div className="px-5 py-4 bg-[#21262d] border-b border-[#30363d] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <Zap className="w-4 h-4 text-yellow-400" />
+            <Sliders className="w-4 h-4 text-[#d2a8ff]" />
             <h4 className="text-sm font-semibold text-[#f0f6fc]">
-              3-Step Fast MCP Onboarding Assistant
+              Setup Instructions &amp; Editor Configuration
             </h4>
           </div>
 
-          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#0d1117] border border-[#30363d]">
-            <button
-              onClick={() => setOnboardingStep(1)}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                onboardingStep === 1
-                  ? 'bg-[#21262d] text-[#58a6ff] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              1. Global Install
-            </button>
-            <button
-              onClick={() => setOnboardingStep(2)}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                onboardingStep === 2
-                  ? 'bg-[#21262d] text-[#58a6ff] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              2. Init &amp; Auth
-            </button>
-            <button
-              onClick={() => setOnboardingStep(3)}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                onboardingStep === 3
-                  ? 'bg-[#21262d] text-[#58a6ff] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              3. Connect Editor
-            </button>
+          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#0d1117] border border-[#30363d] flex-wrap">
+            {([1, 2, 3] as const).map((step) => (
+              <button
+                key={step}
+                type="button"
+                onClick={() => setOnboardingStep(step)}
+                className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
+                  onboardingStep === step
+                    ? 'bg-[#21262d] text-[#58a6ff] shadow'
+                    : 'text-[#8b949e] hover:text-[#c9d1d9]'
+                }`}
+              >
+                {step === 1 ? '1. Install CLI' : step === 2 ? '2. Init Repo' : '3. Connect Client'}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="p-5">
           {onboardingStep === 1 && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h5 className="text-sm font-bold text-[#f0f6fc]">Step 1: Install GitContextGen Core CLI Globally</h5>
+                  <h5 className="text-sm font-bold text-[#f0f6fc]">Step 1: Local CLI Prerequisites</h5>
                   <p className="text-xs text-[#8b949e] mt-0.5">
-                    Installs the high-fidelity AST parsing daemon and MCP stdio connector onto your local development machine.
+                    Requires Node.js &gt;= 22.12.0 (for <code className="text-[#c9d1d9]">commander@15</code> and native <code className="text-[#c9d1d9]">node:sqlite</code>). Verify locally with <code className="text-[#c9d1d9]">gitcontextgen --version</code> or <code className="text-[#c9d1d9]">gitcontextgen doctor</code>. <span className="text-[#8b949e]">(Use a local repo clone or build if unpublished on npm.)</span>
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('npm install -g @gitcontextgen/core', 'step1-npm')}
-                    className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedKey === 'step1-npm' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>Copy npm command</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMockTerminalStep1(!mockTerminalStep1)}
-                    className="px-3 py-1.5 rounded-lg bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Terminal className="w-3.5 h-3.5 text-[#3fb950]" />
-                    <span>{mockTerminalStep1 ? 'Hide Example Output' : 'Preview Example Output'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('npm install -g @gitcontextgen/core', 'step1-npm')}
+                  className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {copiedKey === 'step1-npm' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>Copy install command</span>
+                </button>
               </div>
-
-              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between gap-2">
-                <span>npm install -g @gitcontextgen/core</span>
-                <span className="text-[#8b949e] text-[11px]">Node.js 22+ recommended (native SQLite)</span>
+              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <code>npm install -g @gitcontextgen/core</code>
+                <span className="text-[#8b949e] text-[11px]">Or invoke on demand via npx -y @gitcontextgen/core mcp</span>
               </div>
-
-              {mockTerminalStep1 && (
-                <div className="rounded-lg bg-[#05070a] border border-[#30363d] p-3.5 font-mono text-xs space-y-1.5 text-[#c9d1d9]">
-                  <div className="text-[#8b949e] flex items-center gap-1.5 border-b border-[#21262d] pb-2 mb-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]/80 inline-block" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#d29922]/80 inline-block" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]/80 inline-block" />
-                    <span className="ml-2 text-[11px]">Illustrative Terminal Example</span>
-                  </div>
-                  <div><span className="text-[#3fb950]">$</span> npm install -g @gitcontextgen/core</div>
-                  <div className="text-[#8b949e]">added @gitcontextgen/core</div>
-                  <div><span className="text-[#3fb950]">$</span> gitcontextgen --version</div>
-                  <div className="text-[#58a6ff]">1.0.1</div>
-                  <div className="text-[#3fb950] flex items-center gap-1.5 pt-1">
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>CLI successfully registered to system PATH. Ready for step 2!</span>
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
           {onboardingStep === 2 && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h5 className="text-sm font-bold text-[#f0f6fc]">Step 2: Initialize &amp; Authenticate Repository</h5>
+                  <h5 className="text-sm font-bold text-[#f0f6fc]">Step 2: Initialize Project Rules Locally</h5>
                   <p className="text-xs text-[#8b949e] mt-0.5">
-                    Run in your repository root to detect git remotes, generate configuration, and initialize SQLite memory store.
+                    Run inside your local repository root. Writes <code className="text-[#c9d1d9]">CLAUDE.md</code> and <code className="text-[#c9d1d9]">.cursor/rules/project-rules.mdc</code> (or <code className="text-[#c9d1d9]">wordpress.mdc</code>), and optionally registers <code className="text-[#c9d1d9]">gitcontextgen</code> in <code className="text-[#c9d1d9]">~/.claude.json</code>.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('npx -y @gitcontextgen/core init', 'step2-init')}
-                    className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedKey === 'step2-init' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>Copy npx init</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMockTerminalStep2(!mockTerminalStep2)}
-                    className="px-3 py-1.5 rounded-lg bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-xs font-mono text-[#c9d1d9] transition flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Terminal className="w-3.5 h-3.5 text-[#3fb950]" />
-                    <span>{mockTerminalStep2 ? 'Hide Example Output' : 'Preview Example Output'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy('npx -y @gitcontextgen/core init', 'step2-init')}
+                  className="px-3 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  {copiedKey === 'step2-init' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>Copy init command</span>
+                </button>
               </div>
-
-              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff] flex items-center justify-between gap-2">
-                <span>npx -y @gitcontextgen/core init</span>
-                <span className="text-[#8b949e] text-[11px]">Creates CLAUDE.md &amp; .cursor/rules/</span>
+              <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] font-mono text-xs text-[#58a6ff]">
+                npx -y @gitcontextgen/core init
               </div>
-
-              {mockTerminalStep2 && (
-                <div className="rounded-lg bg-[#05070a] border border-[#30363d] p-3.5 font-mono text-xs space-y-1.5 text-[#c9d1d9]">
-                  <div className="text-[#8b949e] flex items-center gap-1.5 border-b border-[#21262d] pb-2 mb-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]/80 inline-block" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#d29922]/80 inline-block" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]/80 inline-block" />
-                    <span className="ml-2 text-[11px]">Illustrative Terminal Example</span>
-                  </div>
-                  <div><span className="text-[#3fb950]">$</span> npx -y @gitcontextgen/core init</div>
-                  <div className="text-[#8b949e]">✔ Detected git remote: {repo.owner}/{repo.repo}</div>
-                  <div className="text-[#8b949e]">✔ Initialized SQLite memory database: .gitcontextgen/memory.db</div>
-                  <div className="text-[#58a6ff]">✔ Generated .gitcontextgen/config.json</div>
-                  <div className="text-[#3fb950] flex items-center gap-1.5 pt-1">
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>Repository successfully linked! Proceed to step 3 to connect your AI editor.</span>
-                  </div>
-                </div>
-              )}
+              <p className="text-[11px] text-[#8b949e] font-mono leading-relaxed">
+                Note: <code className="text-[#c9d1d9]">.gitcontextgen/memory.db</code> (or <code className="text-[#c9d1d9]">memory.json</code>) is created on first memory write/read by MCP memory tools or <code className="text-[#c9d1d9]">gitcontextgen capture</code>, not by <code className="text-[#c9d1d9]">init</code>. Optional license config (when used) lives in <code className="text-[#c9d1d9]">~/.gitcontextgen/config.json</code>.
+              </p>
             </div>
           )}
 
           {onboardingStep === 3 && (
             <div className="space-y-4">
-              <div>
-                <h5 className="text-sm font-bold text-[#f0f6fc]">Step 3: Connect MCP Server to Your Preferred AI Agent</h5>
-                <p className="text-xs text-[#8b949e] mt-0.5">
-                  Select your editor below to copy the one-command CLI connector or graphical config.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 border-b border-[#30363d] pb-2">
-                <button
-                  onClick={() => setSetupTab('claude-code')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
-                    setupTab === 'claude-code'
-                      ? 'bg-[#238636] text-white'
-                      : 'bg-[#21262d] text-[#8b949e] hover:text-[#c9d1d9]'
-                  }`}
-                >
-                  Claude Code CLI
-                </button>
-                <button
-                  onClick={() => setSetupTab('claude-desktop')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
-                    setupTab === 'claude-desktop'
-                      ? 'bg-[#238636] text-white'
-                      : 'bg-[#21262d] text-[#8b949e] hover:text-[#c9d1d9]'
-                  }`}
-                >
-                  Claude Desktop
-                </button>
-                <button
-                  onClick={() => setSetupTab('cursor')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
-                    setupTab === 'cursor'
-                      ? 'bg-[#238636] text-white'
-                      : 'bg-[#21262d] text-[#8b949e] hover:text-[#c9d1d9]'
-                  }`}
-                >
-                  Cursor IDE
-                </button>
+              <div className="flex items-center gap-2 border-b border-[#30363d] pb-2 flex-wrap">
+                {(
+                  [
+                    { id: 'claude-code', label: 'Claude Code CLI (Local)' },
+                    { id: 'claude-desktop', label: 'Claude Desktop (Local)' },
+                    { id: 'cursor', label: 'Cursor IDE (Local)' },
+                    { id: 'remote-http', label: 'Remote HTTP (/api/mcp)' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSetupTab(tab.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
+                      setupTab === tab.id
+                        ? 'bg-[#238636] text-white'
+                        : 'bg-[#21262d] text-[#8b949e] hover:text-[#c9d1d9]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
 
               {setupTab === 'claude-code' && (
                 <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#30363d]/60">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-[#8b949e]">Target Config:</span>
-                      <code className="px-2 py-0.5 rounded bg-[#161b22] border border-[#30363d] text-[#58a6ff] text-xs font-mono">
-                        ~/.claude.json
-                      </code>
-                    </div>
+                    <span className="text-xs font-mono text-[#8b949e]">
+                      Global config: <code className="text-[#58a6ff]">~/.claude.json</code>
+                    </span>
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => handleCopy('claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp', 'step3-claude-cli')}
                         className="px-2.5 py-1 rounded bg-[#21262d] hover:bg-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1 cursor-pointer"
-                        title="Copy Claude Code CLI command"
                       >
                         {copiedKey === 'step3-claude-cli' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>Copy CLI command</span>
@@ -890,105 +778,102 @@ alwaysApply: true
                       <button
                         type="button"
                         onClick={() => handleCopy(claudeCodeJson, 'step3-claude-json')}
-                        className="px-2.5 py-1 rounded bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1 cursor-pointer shadow-sm"
-                        title="Copy ~/.claude.json configuration"
+                        className="px-2.5 py-1 rounded bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1 cursor-pointer"
                       >
                         {copiedKey === 'step3-claude-json' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy ~/.claude.json</span>
+                        <span>Copy JSON</span>
                       </button>
                     </div>
                   </div>
-
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono text-[#8b949e]">Option A: Direct Terminal Command</span>
-                    <pre className="text-xs font-mono text-[#58a6ff] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto whitespace-pre-wrap">
-                      claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp
-                    </pre>
-                  </div>
-
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono text-[#8b949e]">Option B: Configuration File (~/.claude.json)</span>
-                    <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
-                      {claudeCodeJson}
-                    </pre>
-                  </div>
+                  <pre className="text-xs font-mono text-[#58a6ff] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto whitespace-pre-wrap">
+                    claude mcp add gitcontextgen -- npx -y @gitcontextgen/core mcp
+                  </pre>
+                  <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
+                    {claudeCodeJson}
+                  </pre>
                 </div>
               )}
 
               {setupTab === 'claude-desktop' && (
                 <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#30363d]/60">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono text-[#8b949e]">macOS:</span>
-                        <code className="text-[11px] text-[#58a6ff] font-mono truncate">
-                          ~/Library/Application Support/Claude/claude_desktop_config.json
-                        </code>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono text-[#8b949e]">Windows:</span>
-                        <code className="text-[11px] text-[#58a6ff] font-mono truncate">
-                          %APPDATA%\Claude\claude_desktop_config.json
-                        </code>
-                      </div>
+                    <div className="text-[11px] font-mono text-[#8b949e] space-y-1">
+                      <div>macOS: <code className="text-[#58a6ff]">~/Library/Application Support/Claude/claude_desktop_config.json</code></div>
+                      <div>Windows: <code className="text-[#58a6ff]">%APPDATA%\Claude\claude_desktop_config.json</code></div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => handleCopy(claudeDesktopJson, 'step3-claude-desktop')}
-                      className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1.5 cursor-pointer shrink-0 shadow-sm"
-                      title="Copy Claude Desktop JSON configuration"
+                      className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1.5 cursor-pointer shrink-0"
                     >
                       {copiedKey === 'step3-claude-desktop' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>Copy claude_desktop_config.json</span>
+                      <span>Copy JSON</span>
                     </button>
                   </div>
                   <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
                     {claudeDesktopJson}
                   </pre>
+                  <p className="text-[11px] text-[#8b949e] font-mono">
+                    The local <code className="text-[#c9d1d9]">mcp</code> command does not bind a repository flag; pass the target <code className="text-[#c9d1d9]">path</code> (e.g. an absolute directory path or public GitHub URL) in each tool call.
+                  </p>
                 </div>
               )}
 
               {setupTab === 'cursor' && (
                 <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#30363d]/60">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-[#8b949e]">Target Config:</span>
-                      <code className="px-2 py-0.5 rounded bg-[#161b22] border border-[#30363d] text-[#3fb950] text-xs font-mono font-semibold">
-                        .cursor/mcp.json
-                      </code>
-                    </div>
+                    <span className="text-xs font-mono text-[#8b949e]">
+                      Workspace config: <code className="text-[#3fb950]">.cursor/mcp.json</code>
+                    </span>
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
+                        type="button"
                         onClick={() => handleCopy(cursorMcpJson, 'step3-cursor-json')}
-                        className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1.5 cursor-pointer shadow-sm"
-                        title="Copy .cursor/mcp.json snippet"
+                        className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1.5 cursor-pointer"
                       >
                         {copiedKey === 'step3-cursor-json' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy .cursor/mcp.json</span>
+                        <span>Copy JSON</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleCopy(cursorSetupText, 'step3-cursor')}
                         className="px-2.5 py-1.5 rounded-lg bg-[#21262d] hover:bg-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1 cursor-pointer"
-                        title="Copy GUI walkthrough steps"
                       >
                         {copiedKey === 'step3-cursor' ? <Check className="w-3.5 h-3.5 text-[#3fb950]" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy GUI Walkthrough</span>
+                        <span>Copy GUI steps</span>
                       </button>
                     </div>
                   </div>
+                  <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
+                    {cursorMcpJson}
+                  </pre>
+                  <pre className="text-xs font-mono text-[#8b949e] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto whitespace-pre-wrap">
+                    {cursorSetupText}
+                  </pre>
+                </div>
+              )}
 
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono text-[#8b949e]">Method 1: Workspace Config (.cursor/mcp.json)</span>
-                    <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
-                      {cursorMcpJson}
-                    </pre>
+              {setupTab === 'remote-http' && (
+                <div className="p-3.5 rounded-lg bg-[#0d1117] border border-[#30363d] space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#30363d]/60">
+                    <span className="text-xs font-mono text-[#8b949e]">
+                      Remote HTTP endpoint: <code className="text-[#58a6ff]">{remoteEndpoint}</code>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(remoteHttpConfigJson, 'step3-remote-http')}
+                      className="px-3 py-1.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-xs font-mono text-white transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                    >
+                      {copiedKey === 'step3-remote-http' ? <Check className="w-3.5 h-3.5 text-white" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>Copy config template</span>
+                    </button>
                   </div>
-
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono text-[#8b949e]">Method 2: Cursor Settings GUI Walkthrough</span>
-                    <pre className="text-xs font-mono text-[#8b949e] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto whitespace-pre-wrap">
-                      {cursorSetupText}
-                    </pre>
-                  </div>
+                  <pre className="text-xs font-mono text-[#c9d1d9] p-2.5 rounded bg-[#161b22] border border-[#30363d] overflow-x-auto">
+                    {remoteHttpConfigJson}
+                  </pre>
+                  <p className="text-[11px] text-[#8b949e] font-mono leading-relaxed">
+                    Generate a personal Bearer token (<code className="text-[#c9d1d9]">gcg_mcp_...</code>) in <Link href="/dashboard" className="text-[#58a6ff] underline">/dashboard</Link> and replace the placeholder above. Remote HTTP exposes 4 cloud tools only (not the 11 local stdio tools).
+                  </p>
                 </div>
               )}
             </div>
@@ -996,187 +881,125 @@ alwaysApply: true
         </div>
       </div>
 
-      {/* 2.5 Persistent Agent Memory Engine & Multi-Agent Mutex Referee */}
+      {/* 4. Local Storage & Secret Scrubbing Summary (Factual — zero fabricated metrics) */}
+      <div className="rounded-xl border border-[#30363d] bg-[#161b22] p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-2">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#f0f6fc]">
+            <Database className="w-4 h-4 text-[#3fb950]" />
+            <span>Local Memory Storage Architecture</span>
+          </div>
+          <p className="text-xs text-[#8b949e] leading-relaxed">
+            The standalone CLI uses Node.js built-in <code className="text-[#c9d1d9]">node:sqlite</code> (<code className="text-[#c9d1d9]">.gitcontextgen/memory.db</code>) and falls back to atomic JSON (<code className="text-[#c9d1d9]">.gitcontextgen/memory.json</code>) if SQLite is unavailable. Supported categories: <code className="text-[#c9d1d9]">architecture</code>, <code className="text-[#c9d1d9]">bug_fix</code>, <code className="text-[#c9d1d9]">convention</code>, and <code className="text-[#c9d1d9]">env_config</code>. Best-effort redaction applies 16 regex rules before local writes (does not guarantee catching obfuscated secrets).
+          </p>
+        </div>
+
+        <div className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-2">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold text-[#f0f6fc]">
+            <Lock className="w-4 h-4 text-[#58a6ff]" />
+            <span>Multi-Agent File Lock Protocol</span>
+          </div>
+          <p className="text-xs text-[#8b949e] leading-relaxed">
+            CLI rule writers coordinate via atomic exclusive lockfiles (<code className="text-[#c9d1d9]">fs.openSync(&apos;wx&apos;)</code>) under <code className="text-[#c9d1d9]">~/.gitcontextgen/locks/</code>, check PID liveness via <code className="text-[#c9d1d9]">process.kill(pid, 0)</code>, and reclaim stale locks after 30 seconds.
+          </p>
+        </div>
+      </div>
+
+      {/* 5. Accurate Tool Contract Reference (Local 11 vs Remote 4) */}
       <div className="rounded-xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-xl">
         <div className="px-5 py-4 bg-[#21262d] border-b border-[#30363d] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Brain className="w-4 h-4" />
-            </div>
+            <Cpu className="w-4 h-4 text-[#58a6ff]" />
             <div>
-              <div className="flex items-center gap-2">
-                <h4 className="text-sm font-semibold text-[#f0f6fc]">
-                  Persistent Agent Memory Engine &amp; Multi-Agent Locking Referee
-                </h4>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-semibold">
-                  Zero-Cost SQLite
-                </span>
-              </div>
-              <p className="text-[11px] text-[#8b949e] font-mono mt-0.5">
-                Local-first indexed state (.gitcontextgen/memory.db) • Sub-5ms query latency • Mutex race prevention
+              <h4 className="text-sm font-semibold text-[#f0f6fc]">
+                Registered MCP Tool Reference ({activeTools.length} {serverKind === 'local' ? 'Local Stdio' : 'Remote HTTP'} Tools)
+              </h4>
+              <p className="text-[11px] font-mono text-[#8b949e] mt-0.5">
+                {serverKind === 'local'
+                  ? 'Source: mcp-server/src/index.ts (gitcontextgen-mcp v1.0.0; package @gitcontextgen/core v1.0.1)'
+                  : 'Source: src/app/api/mcp/route.ts (gitcontextgen-cloud v1.0.0)'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono bg-[#0d1117] border border-[#30363d] text-[#3fb950]">
-              <span className="w-2 h-2 rounded-full bg-[#3fb950] animate-pulse" />
-              SQLite Hot Warm (0.74ms)
-            </span>
+          <div
+            role="tablist"
+            aria-label="MCP Server Implementation"
+            className="flex items-center gap-1 p-1 rounded-lg bg-[#0d1117] border border-[#30363d] shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={serverKind === 'local'}
+              aria-controls="mcp-tools-panel"
+              onClick={() => handleSwitchServer('local')}
+              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
+                serverKind === 'local'
+                  ? 'bg-[#21262d] text-[#3fb950] shadow'
+                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
+              }`}
+            >
+              Local Stdio (11)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={serverKind === 'remote'}
+              aria-controls="mcp-tools-panel"
+              onClick={() => handleSwitchServer('remote')}
+              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
+                serverKind === 'remote'
+                  ? 'bg-[#21262d] text-[#58a6ff] shadow'
+                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
+              }`}
+            >
+              Remote HTTP (4)
+            </button>
           </div>
         </div>
 
-        <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Left Column: SQLite Memory Engine */}
-          <div className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#30363d]/60 pb-3">
-              <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-emerald-400" />
-                <span className="text-xs font-bold text-[#f0f6fc] font-mono">
-                  Engine Architecture (.gitcontextgen/memory.db)
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-[#8b949e]">
-                Mirrored ~/.gitcontextgen/
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-2.5 rounded bg-[#161b22] border border-[#30363d]/80">
-                <div className="text-[10px] text-[#8b949e]">DATABASE DRIVER</div>
-                <div className="text-[#3fb950] font-bold mt-0.5 flex items-center gap-1">
-                  <span>node:sqlite (Node 22)</span>
-                </div>
-                <div className="text-[10px] text-[#8b949e] mt-1">$0 Infrastructure Egress</div>
-              </div>
-
-              <div className="p-2.5 rounded bg-[#161b22] border border-[#30363d]/80">
-                <div className="text-[10px] text-[#8b949e]">RECALL SPEED</div>
-                <div className="text-[#58a6ff] font-bold mt-0.5">&lt; 0.8ms Indexed</div>
-                <div className="text-[10px] text-[#8b949e] mt-1">B-Tree composite indexes</div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-xs font-mono text-[#8b949e] flex items-center justify-between">
-                <span>Active Knowledge Categories:</span>
-                <span className="text-emerald-400 font-bold">6 Invariants Tracked</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-1 rounded-md text-[11px] font-mono bg-purple-500/10 border border-purple-500/30 text-purple-300">
-                  🏗️ architecture (2)
-                </span>
-                <span className="px-2 py-1 rounded-md text-[11px] font-mono bg-amber-500/10 border border-amber-500/30 text-amber-300">
-                  🐛 bug_fix (1)
-                </span>
-                <span className="px-2 py-1 rounded-md text-[11px] font-mono bg-blue-500/10 border border-blue-500/30 text-blue-300">
-                  📜 convention (2)
-                </span>
-                <span className="px-2 py-1 rounded-md text-[11px] font-mono bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
-                  ⚙️ env_config (1)
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[#30363d]/60 flex items-center justify-between text-[11px] font-mono text-[#8b949e]">
-              <span className="flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-yellow-400" />
-                Auto-Capture: Git Commits &amp; Package Manifests
-              </span>
-              <span className="text-[#3fb950]">Active</span>
-            </div>
-          </div>
-
-          {/* Right Column: Multi-Agent Concurrency & Mutex Referee */}
-          <div className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#30363d]/60 pb-3">
-              <div className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[#58a6ff]" />
-                <span className="text-xs font-bold text-[#f0f6fc] font-mono">
-                  Multi-Agent Mutex Lock Referee
-                </span>
-              </div>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-blue-500/10 border border-blue-500/30 text-[#58a6ff]">
-                Atomic wx Flag
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-2.5 rounded bg-[#161b22] border border-[#30363d]/80">
-                <div className="text-[10px] text-[#8b949e]">LOCK RESERVATION</div>
-                <div className="text-[#f0f6fc] font-bold mt-0.5">fs.openSync(&apos;wx&apos;)</div>
-                <div className="text-[10px] text-[#8b949e] mt-1">Zero Race Conditions</div>
-              </div>
-
-              <div className="p-2.5 rounded bg-[#161b22] border border-[#30363d]/80">
-                <div className="text-[10px] text-[#8b949e]">HEARTBEAT ORPHAN RECLAIM</div>
-                <div className="text-[#3fb950] font-bold mt-0.5">process.kill(pid, 0)</div>
-                <div className="text-[10px] text-[#8b949e] mt-1">30s TTL Safety Ceiling</div>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[#161b22] border border-[#30363d]/60 space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-[#8b949e]">Simultaneous Agents Guarded:</span>
-                <span className="text-[#58a6ff] font-bold">4 Active Runtimes</span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-[#c9d1d9]">
-                <span className="px-2 py-0.5 rounded bg-[#0d1117] border border-[#30363d]">Claude Code CLI</span>
-                <span className="px-2 py-0.5 rounded bg-[#0d1117] border border-[#30363d]">Cursor Composer</span>
-                <span className="px-2 py-0.5 rounded bg-[#0d1117] border border-[#30363d]">Windsurf</span>
-                <span className="px-2 py-0.5 rounded bg-[#0d1117] border border-[#30363d]">GitHub Copilot</span>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[#30363d]/60 flex items-center justify-between text-[11px] font-mono text-[#8b949e]">
-              <span className="flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#3fb950]" />
-                Collision Invariant: Lock queues retry with exponential backoff
-              </span>
-              <span className="text-[#3fb950]">Protected</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Interactive Tool & Resource Registry Browser (Accordion) */}
-      <div className="rounded-xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-xl">
-        <div className="px-5 py-4 bg-[#21262d] border-b border-[#30363d] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Cpu className="w-4 h-4 text-[#58a6ff]" />
-            <h4 className="text-sm font-semibold text-[#f0f6fc]">
-              Registered MCP Tool Capabilities ({tools.length} Active Schema Contracts)
-            </h4>
-          </div>
-          <span className="text-xs font-mono text-[#8b949e]">
-            JSON-RPC 2.0 Compliant
-          </span>
-        </div>
-
-        <div className="divide-y divide-[#30363d]">
-          {tools.map((tool) => {
+        <div id="mcp-tools-panel" role="tabpanel" className="divide-y divide-[#30363d]">
+          {activeTools.map((tool) => {
             const isExpanded = expandedTool === tool.id;
+            const panelId = `mcp-tool-body-${tool.id}`;
+            const schemaJson = JSON.stringify(tool.inputSchema, null, 2);
+            const exampleRequestJson = JSON.stringify(
+              {
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: {
+                  name: tool.name,
+                  arguments: tool.exampleArgs(repo),
+                },
+              },
+              null,
+              2
+            );
+
             return (
               <div key={tool.id} className="bg-[#161b22] transition-colors">
                 <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={panelId}
                   onClick={() => setExpandedTool(isExpanded ? null : tool.id)}
-                  className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-[#21262d]/50 transition cursor-pointer"
+                  className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-[#21262d]/50 transition cursor-pointer gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono text-xs font-bold text-[#58a6ff] flex items-center gap-1.5">
+                  <div className="flex items-center gap-3 min-w-0 flex-wrap sm:flex-nowrap">
+                    <span className="font-mono text-xs font-bold text-[#58a6ff] flex items-center gap-1.5 shrink-0">
                       <Code2 className="w-3.5 h-3.5 text-[#58a6ff]" />
                       {tool.name}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#0d1117] border border-[#30363d] text-[#d2a8ff]">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#0d1117] border border-[#30363d] text-[#d2a8ff] shrink-0">
                       {tool.badge}
                     </span>
                     <span className="text-xs text-[#8b949e] truncate hidden sm:inline">
                       {tool.description}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 ml-2">
-                    <span className="text-[11px] font-mono text-[#8b949e]">
-                      {isExpanded ? 'Hide Schema' : 'View Schema'}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-mono text-[#8b949e] hidden sm:inline">
+                      {isExpanded ? 'Hide Details' : 'View Schema'}
                     </span>
                     {isExpanded ? (
                       <ChevronUp className="w-4 h-4 text-[#8b949e]" />
@@ -1189,44 +1012,76 @@ alwaysApply: true
                 <AnimatePresence>
                   {isExpanded && (
                     <motion.div
+                      id={panelId}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.2 }}
-                      className="overflow-hidden bg-[#0d1117] border-t border-[#30363d]/60 px-5 py-4 space-y-3"
+                      className="overflow-hidden bg-[#0d1117] border-t border-[#30363d]/60 px-5 py-4 space-y-4"
                     >
                       <p className="text-xs text-[#c9d1d9] leading-relaxed">
                         {tool.description}
                       </p>
 
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-mono text-[#8b949e]">
-                            Input Schema (JSON Schema Draft-07):
-                          </span>
-                          <button
-                            onClick={() =>
-                              handleCopy(
-                                JSON.stringify(tool.inputSchema, null, 2),
-                                `schema-${tool.id}`
-                              )
-                            }
-                            className="text-[11px] font-mono text-[#58a6ff] hover:underline flex items-center gap-1 cursor-pointer"
-                          >
-                            {copiedKey === `schema-${tool.id}` ? (
-                              <>
-                                <Check className="w-3 h-3 text-[#3fb950]" /> Copied Schema
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" /> Copy Schema
-                              </>
-                            )}
-                          </button>
+                      {tool.caveat && (
+                        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-mono leading-relaxed">
+                          Note: {tool.caveat}
                         </div>
-                        <pre className="p-3 rounded-lg bg-[#161b22] border border-[#30363d] text-[#c9d1d9] font-mono text-xs overflow-x-auto leading-relaxed">
-                          {JSON.stringify(tool.inputSchema, null, 2)}
-                        </pre>
+                      )}
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-mono text-[#8b949e]">
+                              Input Schema
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(schemaJson, `schema-${tool.id}`)}
+                              className="text-[11px] font-mono text-[#58a6ff] hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {copiedKey === `schema-${tool.id}` ? (
+                                <>
+                                  <Check className="w-3 h-3 text-[#3fb950]" /> Copied Schema
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" /> Copy Schema
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="p-3 rounded-lg bg-[#161b22] border border-[#30363d] text-[#c9d1d9] font-mono text-xs overflow-x-auto leading-relaxed select-text">
+                            {schemaJson}
+                          </pre>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-mono text-[#8b949e] flex items-center gap-1.5">
+                              <Terminal className="w-3 h-3 text-[#7ee787] shrink-0" />
+                              Example JSON-RPC 2.0 Request
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(exampleRequestJson, `req-${tool.id}`)}
+                              className="text-[11px] font-mono text-[#58a6ff] hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {copiedKey === `req-${tool.id}` ? (
+                                <>
+                                  <Check className="w-3 h-3 text-[#3fb950]" /> Copied Request
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" /> Copy Request
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="p-3 rounded-lg bg-[#161b22] border border-[#30363d] text-[#7ee787] font-mono text-xs overflow-x-auto leading-relaxed select-text">
+                            {exampleRequestJson}
+                          </pre>
+                        </div>
                       </div>
                     </motion.div>
                   )}
@@ -1234,311 +1089,6 @@ alwaysApply: true
               </div>
             );
           })}
-        </div>
-      </div>
-
-      {/* 3. Live MCP Query Sandbox (The Core "Aha!" Moment) */}
-      <div className="rounded-xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-xl space-y-4 p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#30363d] pb-4">
-          <div>
-            <h4 className="text-sm font-bold text-[#f0f6fc] flex items-center gap-2 font-mono">
-              <Zap className="w-4 h-4 text-[#e3b341]" />
-              Live MCP Query Sandbox
-            </h4>
-            <p className="text-xs text-[#8b949e] font-mono mt-0.5">
-              Simulate raw JSON-RPC 2.0 calls and verify sanitized context extraction before invoking Claude Code or Cursor.
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-mono bg-[#238636]/15 border border-[#2ea043]/30 text-[#3fb950] shrink-0">
-            L2 Cache Simulated • Verified Invariants
-          </span>
-        </div>
-
-        {/* Query Input Console */}
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="relative flex-1">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8b949e]">
-                <Search className="w-4 h-4 text-[#58a6ff]" />
-              </div>
-              <input
-                type="text"
-                value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="What do you want the AI to understand about this codebase?"
-                className="w-full pl-9 pr-4 py-2.5 rounded-lg bg-[#0d1117] border border-[#30363d] focus:border-[#58a6ff] focus:ring-1 focus:ring-[#58a6ff] text-xs font-mono text-[#f0f6fc] outline-none transition"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <select
-                value={selectedTool}
-                onChange={(e) => setSelectedTool(e.target.value)}
-                className="py-2.5 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] text-xs font-mono text-[#c9d1d9] outline-none cursor-pointer"
-              >
-                {tools.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Tool: {t.name}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                onClick={runSandboxQuery}
-                disabled={isExecuting}
-                className="px-4 py-2.5 rounded-lg bg-[#238636] hover:bg-[#2ea043] text-white text-xs font-mono font-bold transition flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-50 shadow-md shadow-[#238636]/20"
-              >
-                {isExecuting ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Calling...</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Run Query</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Preset Pills */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-mono text-[#8b949e]">Quick Presets:</span>
-            {[
-              'Record architectural decision for connection pooling',
-              'Query past bug fixes and database conventions',
-              'Generate unified instant context priming bundle',
-              'Find where database connection queries are escaping',
-              'Generate a structural map for Next.js folder routes',
-            ].map((preset) => (
-              <button
-                key={preset}
-                onClick={() => {
-                  setQueryInput(preset);
-                  if (preset.includes('Record architectural')) {
-                    setSelectedTool('gitcontextgen_remember');
-                  } else if (preset.includes('Query past')) {
-                    setSelectedTool('gitcontextgen_recall');
-                  } else if (preset.includes('priming bundle')) {
-                    setSelectedTool('gitcontextgen_get_context');
-                  } else if (preset.includes('map')) {
-                    setSelectedTool('gitcontextgen_get_topology');
-                  } else {
-                    setSelectedTool('gitcontextgen_analyze');
-                  }
-                }}
-                className="px-2.5 py-1 rounded-md text-[11px] font-mono bg-[#0d1117] hover:bg-[#21262d] border border-[#30363d] text-[#8b949e] hover:text-[#c9d1d9] transition cursor-pointer"
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Split-View Terminal Panel */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-          {/* Left Panel: The Call */}
-          <div className="rounded-xl border border-[#30363d] bg-[#0d1117] overflow-hidden flex flex-col">
-            <div className="px-4 py-2.5 bg-[#161b22] border-b border-[#30363d] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#f85149]" />
-                <span className="w-2.5 h-2.5 rounded-full bg-[#e3b341]" />
-                <span className="w-2.5 h-2.5 rounded-full bg-[#3fb950]" />
-                <span className="text-xs font-mono text-[#f0f6fc] font-bold ml-1.5">
-                  Client MCP Request (JSON-RPC 2.0)
-                </span>
-              </div>
-              <span className="text-[11px] font-mono text-[#58a6ff]">method: tools/call</span>
-            </div>
-
-            <pre className="p-4 text-xs font-mono text-[#7ee787] overflow-x-auto min-h-[220px] max-h-[320px] leading-relaxed select-text">
-              {executionResult
-                ? executionResult.callJson
-                : JSON.stringify(
-                    {
-                      jsonrpc: '2.0',
-                      method: 'tools/call',
-                      params: {
-                        name: selectedTool,
-                        arguments: {
-                          query: queryInput,
-                        },
-                      },
-                      id: 1,
-                    },
-                    null,
-                    2
-                  )}
-            </pre>
-          </div>
-
-          {/* Right Panel: The Context Payload */}
-          <div className="rounded-xl border border-[#30363d] bg-[#0d1117] overflow-hidden flex flex-col">
-            <div className="px-4 py-2.5 bg-[#161b22] border-b border-[#30363d] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-[#d2a8ff]" />
-                <span className="text-xs font-mono text-[#f0f6fc] font-bold">
-                  Server Context Payload
-                </span>
-              </div>
-
-              {executionResult && (
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#238636]/20 text-[#3fb950] border border-[#2ea043]/30">
-                    L2 Cache Hit: Saves {executionResult.tokensSaved.toLocaleString()} tokens
-                  </span>
-                  <span className="text-[10px] font-mono text-[#8b949e]">
-                    {executionResult.latencyMs}ms
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 text-xs font-mono text-[#c9d1d9] overflow-x-auto min-h-[220px] max-h-[320px] leading-relaxed select-text">
-              {executionResult ? (
-                <div className="whitespace-pre-wrap">
-                  {executionResult.responsePayload}
-                </div>
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center text-[#8b949e] py-12 space-y-2">
-                  <Terminal className="w-8 h-8 text-[#30363d]" />
-                  <p className="text-xs font-mono">
-                    Click &quot;Run Query&quot; above to simulate an active MCP agent tool call.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Adaptive Integration Cards & Copy-Paste Setup Helpers */}
-      <div className="rounded-xl border border-[#30363d] bg-[#161b22] overflow-hidden shadow-xl">
-        <div className="px-5 py-4 bg-[#21262d] border-b border-[#30363d] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Sliders className="w-4 h-4 text-[#d2a8ff]" />
-            <h4 className="text-sm font-semibold text-[#f0f6fc]">
-              Client Agent Configuration Helpers
-            </h4>
-          </div>
-
-          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-[#0d1117] border border-[#30363d]">
-            <button
-              onClick={() => setSetupTab('claude-code')}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                setupTab === 'claude-code'
-                  ? 'bg-[#21262d] text-[#f0f6fc] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              Claude Code CLI
-            </button>
-            <button
-              onClick={() => setSetupTab('claude-desktop')}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                setupTab === 'claude-desktop'
-                  ? 'bg-[#21262d] text-[#f0f6fc] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              Claude Desktop
-            </button>
-            <button
-              onClick={() => setSetupTab('cursor')}
-              className={`px-3 py-1 rounded text-xs font-mono font-bold transition cursor-pointer ${
-                setupTab === 'cursor'
-                  ? 'bg-[#21262d] text-[#f0f6fc] shadow'
-                  : 'text-[#8b949e] hover:text-[#c9d1d9]'
-              }`}
-            >
-              Cursor IDE
-            </button>
-          </div>
-        </div>
-
-        <div className="p-5">
-          {setupTab === 'claude-code' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-[#8b949e]">
-                  Drop this block into your global Claude configuration file (<code>~/.claude.json</code>):
-                </span>
-                <button
-                  onClick={() => handleCopy(claudeCodeJson, 'claude-code-cfg')}
-                  className="p-1.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedKey === 'claude-code-cfg' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#3fb950]" /> Copied Config
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Copy JSON
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] text-[#c9d1d9] font-mono text-xs overflow-x-auto leading-relaxed select-text">
-                {claudeCodeJson}
-              </pre>
-            </div>
-          )}
-
-          {setupTab === 'claude-desktop' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-[#8b949e]">
-                  Paste into <code>claude_desktop_config.json</code> (macOS: <code>~/Library/Application Support/Claude/</code>):
-                </span>
-                <button
-                  onClick={() => handleCopy(claudeDesktopJson, 'claude-desktop-cfg')}
-                  className="p-1.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedKey === 'claude-desktop-cfg' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#3fb950]" /> Copied Config
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Copy JSON
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] text-[#c9d1d9] font-mono text-xs overflow-x-auto leading-relaxed select-text">
-                {claudeDesktopJson}
-              </pre>
-            </div>
-          )}
-
-          {setupTab === 'cursor' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-[#8b949e]">
-                  Configure Cursor Native Model Context Protocol (MCP) server:
-                </span>
-                <button
-                  onClick={() => handleCopy(cursorSetupText, 'cursor-cfg')}
-                  className="p-1.5 rounded bg-[#21262d] hover:bg-[#30363d] border border-[#30363d] text-xs font-mono text-[#58a6ff] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedKey === 'cursor-cfg' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#3fb950]" /> Copied Instructions
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Copy Instructions
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre className="p-4 rounded-xl bg-[#0d1117] border border-[#30363d] text-[#c9d1d9] font-mono text-xs overflow-x-auto leading-relaxed select-text">
-                {cursorSetupText}
-              </pre>
-            </div>
-          )}
         </div>
       </div>
     </div>
@@ -1557,10 +1107,10 @@ export function McpUpgradePlaceholder() {
 
       <div className="space-y-2">
         <h3 className="text-xl font-bold text-[#f0f6fc]">
-          Model Context Protocol (MCP) Server Explorer
+          Model Context Protocol (MCP) Server Reference
         </h3>
         <p className="text-xs text-[#8b949e] font-mono leading-relaxed">
-          The local stdio MCP server and SQLite project memory are free to use locally with no license key required. Run <code className="text-[#58a6ff]">npx -y @gitcontextgen/core mcp</code> to connect Claude Code, Cursor, or Windsurf.
+          The local stdio MCP server and local memory store are free to use locally with no license key required. Run <code className="text-[#58a6ff]">npx -y @gitcontextgen/core mcp</code> to connect Claude Code, Cursor, or Claude Desktop.
         </p>
       </div>
 

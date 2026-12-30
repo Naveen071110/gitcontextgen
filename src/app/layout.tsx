@@ -90,34 +90,8 @@ const jsonLd = {
   operatingSystem: "Any",
   applicationCategory: "DeveloperApplication",
   url: siteUrl,
-  offers: [
-    {
-      "@type": "Offer",
-      name: "Free Sandbox",
-      price: "0",
-      priceCurrency: "USD",
-      availability: "https://schema.org/InStock",
-      description: "Public GitHub repository analysis, generated context files, local stdio MCP server, and 1 saved workspace."
-    },
-    {
-      "@type": "Offer",
-      name: "Pro Builder Plan (Coming Soon)",
-      price: "24",
-      priceCurrency: "USD",
-      availability: "https://schema.org/PreOrder",
-      description: "Planned paid tier for managing multi-repository contexts (billing currently disabled during beta)."
-    },
-    {
-      "@type": "Offer",
-      name: "Agency Team Plan (Coming Soon)",
-      price: "79",
-      priceCurrency: "USD",
-      availability: "https://schema.org/PreOrder",
-      description: "Planned paid tier for teams managing multiple repositories (billing currently disabled during beta)."
-    }
-  ],
   description:
-    "Automatically audit any public GitHub repository and deliver an AST-grounded 'Floor Plan' directly to Cursor, Claude, or Replit.",
+    "AI-powered repository analysis that generates structured CLAUDE.md, AGENTS.md, .cursorrules, and architecture dossiers for AI coding assistants.",
   featureList: [
     "High-Fidelity AI Context Engine for Cursor, Claude & Replit",
     "Automated AGENTS.md, CLAUDE.md, .cursorrules & replit.md Exporters",

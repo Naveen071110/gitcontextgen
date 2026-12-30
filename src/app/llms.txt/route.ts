@@ -43,8 +43,8 @@ Remote Streamable HTTP endpoint (requires revocable Bearer token from dashboard)
 - \`gitcontextgen_export_data\`: Exports structured JSON repository context and memory payload.
 
 ## Documentation & Key Links
-- Web App & Free Sandbox: ${APP_URL}/
-- Pricing & Beta Status: ${APP_URL}/#pricing
+- Web App & Documentation: ${APP_URL}/
+- Pricing & Upcoming Plans: ${APP_URL}/#pricing
 - Privacy Policy: ${APP_URL}/privacy
 - Terms of Service: ${APP_URL}/terms
 - AGENT_README Generator: ${APP_URL}/agent-readme-generator

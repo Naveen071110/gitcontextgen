@@ -8,7 +8,7 @@ import { APP_URL } from '@/lib/config';
 const baseUrl = APP_URL;
 
 export const metadata: Metadata = {
-  title: 'AGENTS.md Generator | Free Vendor-Neutral AI Agent Context Spec',
+  title: 'AGENTS.md Generator | Vendor-Neutral AI Agent Context Spec',
   description: 'Instantly generate an evidence-backed AGENTS.md file for any GitHub repository. Works seamlessly across Claude Code, GitHub Copilot, Cursor IDE, Replit Agent, and Windsurf.',
   keywords: [
     'AGENTS.md generator',
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     'AI agent prompt specification',
   ],
   openGraph: {
-    title: 'AGENTS.md Generator | Free Vendor-Neutral AI Agent Context Spec',
+    title: 'AGENTS.md Generator | Vendor-Neutral AI Agent Context Spec',
     description: 'Instantly generate an evidence-backed AGENTS.md file for any GitHub repository. Works across Claude, Copilot, Cursor, Replit, and Windsurf.',
     url: `${baseUrl}/agents-md-generator`,
     siteName: 'GitContextGen',
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'AGENTS.md Generator | Free Vendor-Neutral AI Agent Context Spec',
+    title: 'AGENTS.md Generator | Vendor-Neutral AI Agent Context Spec',
     description: 'Instantly generate an evidence-backed AGENTS.md file for any GitHub repository.',
   },
   alternates: {

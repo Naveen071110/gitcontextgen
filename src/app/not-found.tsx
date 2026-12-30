@@ -33,7 +33,7 @@ export default function NotFound() {
             href="/"
             className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-white text-black font-mono font-bold text-xs hover:bg-slate-200 transition-all flex items-center justify-center gap-2 shadow-lg"
           >
-            <Zap className="w-4 h-4 text-black fill-black" /> Return to Free Sandbox
+            <Zap className="w-4 h-4 text-black fill-black" /> Return to Home
           </Link>
           <Link
             href="/dashboard"

@@ -13,7 +13,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      redirect(`/auth/login?redirect=${encodeURIComponent(`/dashboard/${resolved.id}`)}`);
+      redirect(`/auth/login?next=${encodeURIComponent(`/dashboard/${resolved.id}`)}`);
     }
   }
 

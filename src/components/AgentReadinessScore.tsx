@@ -30,9 +30,11 @@ export default function AgentReadinessScore({
   repoName,
   radarChartUrl,
   licenseSpdx,
-  vulnerabilityCount = 0,
+  vulnerabilityCount,
 }: Props) {
   const [showRadar, setShowRadar] = useState(false);
+  const hasReportedVulnCount = typeof vulnerabilityCount === 'number' && !Number.isNaN(vulnerabilityCount);
+  const vulnCount = hasReportedVulnCount ? vulnerabilityCount : null;
 
   const getBarColor = (val: number) => {
     if (val >= 90) return 'from-emerald-500 to-teal-400 shadow-emerald-500/20';
@@ -74,7 +76,7 @@ export default function AgentReadinessScore({
     {
       title: 'Boundary & Secret Safety',
       icon: ShieldCheck,
-      iconColor: vulnerabilityCount > 0 ? 'text-amber-400' : 'text-emerald-400',
+      iconColor: vulnCount !== null && vulnCount > 0 ? 'text-amber-400' : 'text-slate-300',
       score: score.boundarySafety.score,
       detail: score.boundarySafety.detail,
       evidence: score.boundarySafety.evidence,
@@ -121,17 +123,23 @@ export default function AgentReadinessScore({
 
               {/* OSV Vulnerability Badge */}
               <span className={`text-[10px] font-mono font-medium px-2 py-0.5 rounded-full border flex items-center gap-1 ${
-                vulnerabilityCount > 0
+                vulnCount === null
+                  ? 'border-slate-500/40 bg-slate-900/70 text-slate-300'
+                  : vulnCount > 0
                   ? 'border-amber-500/40 bg-amber-950/40 text-amber-300'
-                  : 'border-emerald-500/30 bg-emerald-950/40 text-emerald-300'
+                  : 'border-slate-500/40 bg-slate-900/70 text-slate-300'
               }`}>
-                {vulnerabilityCount > 0 ? (
+                {vulnCount === null ? (
                   <>
-                    <AlertTriangle className="w-3 h-3 text-amber-400" /> {vulnerabilityCount} Vulnerabilities Flagged
+                    <Lock className="w-3 h-3 text-slate-400" /> OSV Status Not Reported
+                  </>
+                ) : vulnCount > 0 ? (
+                  <>
+                    <AlertTriangle className="w-3 h-3 text-amber-400" /> {vulnCount} Advisories Flagged
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3 text-emerald-400" /> 0 Known CVEs in Manifest
+                    <Lock className="w-3 h-3 text-slate-400" /> 0 Advisories Reported (Scope Limited)
                   </>
                 )}
               </span>

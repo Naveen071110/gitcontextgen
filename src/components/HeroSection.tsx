@@ -13,7 +13,7 @@ import {
   LovableIcon,
   BoltIcon,
 } from '@/components/icons/Integrations';
-import { analyzeRepositoryAction, saveProjectAction, switchExportFormatAction } from '@/lib/actions';
+import { switchExportFormatAction } from '@/lib/actions';
 import { createClient } from '@/lib/supabase/client';
 import { RepositoryAnalysisResult } from '@/lib/types';
 import Navbar from '@/components/Navbar';
@@ -49,6 +49,207 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 
+const STATIC_SAMPLE_CLAUDE_MD = `# CLAUDE.md — sample-nextjs-app (Static Sample Preview)
+> **Preview Mode**: Curated static sample fixture — NOT a live repository analysis.
+> **Purpose**: Demonstrates structured context output without invoking backend AI analysis.
+
+## Verified Sample Commands
+- Install: \`npm install\`
+- Dev Server: \`npm run dev\`
+- Typecheck: \`npx tsc --noEmit\`
+- Build: \`npm run build\`
+
+## Architectural Invariants
+1. Keep Server Components by default; mark interactive leaves with \`'use client'\`.
+2. Enforce server-side authorization checks before accessing databases or external APIs.
+3. Never commit secrets, tokens, or local \`.env\` files.`;
+
+const STATIC_SAMPLE_AGENTS_MD = `# AGENTS.md — sample-nextjs-app (Static Sample Preview)
+
+Curated static sample manifest illustrating multi-agent coordination rules.
+Sign in with GitHub to request live repository analysis when authorized.`;
+
+const STATIC_SAMPLE_MERMAID = `graph TD
+  Client["Browser UI (Next.js App Router)"] --> Server["Server Actions / API Routes"]
+  Server --> Auth["Session & Authorization Gate"]
+  Auth --> Store["Database & Cache Layer"]`;
+
+export interface HeroAnalysisErrorDisplay {
+  kind: 'unauthorized' | 'rate_limited' | 'forbidden' | 'not_found' | 'timeout' | 'invalid_url' | 'generic';
+  title: string;
+  badge: string;
+  message: string;
+  showSignIn: boolean;
+}
+
+export function classifyHeroAnalysisError(
+  error: string,
+  statusCode?: number | null
+): HeroAnalysisErrorDisplay {
+  const errLower = error.toLowerCase();
+  const has401 = statusCode === 401 || /\b401\b/.test(errLower);
+  const has403 = statusCode === 403 || /\b403\b/.test(errLower);
+  const has404 = statusCode === 404 || /\b404\b/.test(errLower);
+  const has429 = statusCode === 429 || /\b429\b/.test(errLower);
+
+  const hasRateLimitSignal =
+    has429 ||
+    /\brate[\s-]?limit(?:ed|s|ing)?\b/.test(errLower) ||
+    errLower.includes('too many requests') ||
+    errLower.includes('hourly repository analysis limit') ||
+    errLower.includes('hourly guest analysis limit');
+
+  const isUnauthorized =
+    statusCode === 401 ||
+    (!hasRateLimitSignal && (has401 || errLower.includes('unauthorized')));
+
+  if (isUnauthorized) {
+    return {
+      kind: 'unauthorized',
+      title: 'Sign In Required',
+      badge: 'Auth Required',
+      message: 'Please sign in with GitHub to request live repository analysis.',
+      showSignIn: true,
+    };
+  }
+
+  // Prioritize rate-limit signals ahead of generic 403/forbidden handling so GitHub 403 rate limits
+  // are never misclassified as restricted access.
+  if (hasRateLimitSignal) {
+    return {
+      kind: 'rate_limited',
+      title: 'GitHub API Rate Limit Reached',
+      badge: 'Rate Limited',
+      message: 'The GitHub API rate limit was reached. Cached repositories load immediately; please retry uncached repositories after a moment.',
+      showSignIn: false,
+    };
+  }
+
+  if (has403 || errLower.includes('forbidden') || errLower.includes('restricted to authorized')) {
+    return {
+      kind: 'forbidden',
+      title: 'Restricted Access',
+      badge: 'Restricted',
+      message: 'Live AI analysis is currently restricted to authorized testing accounts.',
+      showSignIn: false,
+    };
+  }
+
+  if (errLower.includes('private') || errLower.includes('not found') || has404) {
+    return {
+      kind: 'not_found',
+      title: 'Private Repository or Not Found',
+      badge: 'Public Only',
+      message: "Private repositories aren't supported yet, or this repository does not exist. Please check the URL and make sure the repository is public.",
+      showSignIn: false,
+    };
+  }
+
+  if (
+    errLower.includes('timeout') ||
+    errLower.includes('timed out') ||
+    errLower.includes('too long') ||
+    errLower.includes('abort')
+  ) {
+    return {
+      kind: 'timeout',
+      title: 'Analysis Gateway Timeout (>45s)',
+      badge: 'Gateway Timeout',
+      message: 'GitHub tree streams exceeded the 45-second execution budget. Very large repositories may need to be retried.',
+      showSignIn: false,
+    };
+  }
+
+  if (
+    errLower.includes('invalid') ||
+    errLower.includes('format') ||
+    errLower.includes('typo') ||
+    errLower.includes('valid public')
+  ) {
+    return {
+      kind: 'invalid_url',
+      title: 'Invalid Repository URL',
+      badge: 'Validation Error',
+      message: 'Please enter a valid GitHub repository in the format "owner/repo" or "https://github.com/owner/repo".',
+      showSignIn: false,
+    };
+  }
+
+  return {
+    kind: 'generic',
+    title: 'Repository Analysis Error',
+    badge: 'Analysis Error',
+    message: error,
+    showSignIn: false,
+  };
+}
+
+export const STATIC_SAMPLE_PREVIEW: RepositoryAnalysisResult = {
+  repoUrl: 'https://github.com/example-org/sample-nextjs-app',
+  owner: 'example-org',
+  repo: 'sample-nextjs-app',
+  defaultBranch: 'main',
+  fileTreeSummary: [
+    '[FILE] package.json',
+    '[FILE] tsconfig.json',
+    '[FILE] next.config.ts',
+    '[FILE] src/app/layout.tsx',
+    '[FILE] src/app/page.tsx',
+    '[FILE] src/app/api/health/route.ts',
+    '[FILE] src/lib/config.ts',
+  ].join('\n'),
+  readmeContent: '# sample-nextjs-app\n\nIllustrative static sample repository fixture. No repository fetch or security scan was run.',
+  contextMarkdown: STATIC_SAMPLE_CLAUDE_MD,
+  mermaidArchitecture: STATIC_SAMPLE_MERMAID,
+  analyzedAt: '2026-12-30T00:00:00.000Z',
+  totalFiles: 7,
+  skippedFilesCount: 0,
+  archetype: 'SAAS_WEB_APP',
+  analysisEngine: 'local',
+  deepseekEnhanced: false,
+  monetizableOutputs: {
+    framework: 'Next.js',
+    archetype: 'SAAS_WEB_APP',
+    onboarding: {
+      claudeMd: STATIC_SAMPLE_CLAUDE_MD,
+      agentsMd: STATIC_SAMPLE_AGENTS_MD,
+      devCommands: ['npm install', 'npm run dev', 'npx tsc --noEmit', 'npm run build'],
+      stylingStandards: 'Tailwind CSS utility classes',
+      componentRules: 'Server Components by default; explicit client boundaries.',
+    },
+    cursorRules: [
+      {
+        filename: 'project-rules.mdc',
+        framework: 'Next.js',
+        content: '---\ndescription: Sample Next.js rules\nglobs: *\nalwaysApply: true\n---\n\nRun `npx tsc --noEmit` after edits.',
+      },
+    ],
+    architecture: {
+      mermaidGraph: STATIC_SAMPLE_MERMAID,
+      flowchartNodes: [
+        { id: 'Client', label: 'Browser UI', type: 'frontend' },
+        { id: 'Server', label: 'API Routes', type: 'backend' },
+        { id: 'Store', label: 'Data Layer', type: 'database' },
+      ],
+    },
+    clientHandoffReport: {
+      title: 'Static Sample Client Handoff',
+      summary: 'Curated static sample preview illustrating structured executive handoff formatting.',
+      categories: {
+        newFeatures: ['Sample Next.js App Router layout and route map'],
+        securityMaintenance: ['Illustrative server-side auth boundary example'],
+        userExperience: ['Responsive sample workspace preview'],
+      },
+      markdown: '### Static Sample Preview\n\nThis is a curated static sample — not a live analysis or security scan.',
+    },
+    analysisEngine: 'local',
+    deepseekEnhanced: false,
+    defaultBranch: 'main',
+    totalFiles: 7,
+    skippedFilesCount: 0,
+  },
+};
+
 export default function HeroSection() {
   const sectionRef = useRef<HTMLElement>(null);
   const auditResultsRef = useRef<HTMLDivElement>(null);
@@ -61,6 +262,7 @@ export default function HeroSection() {
   const [activeAbortController, setActiveAbortController] = useState<AbortController | null>(null);
   const [loadingStep, setLoadingStep] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [result, setResult] = useState<RepositoryAnalysisResult | null>(null);
   const [previousResult, setPreviousResult] = useState<RepositoryAnalysisResult | null>(null);
   const [readinessScore, setReadinessScore] = useState<ReadinessScoreResult | null>(null);
@@ -68,17 +270,30 @@ export default function HeroSection() {
   const [formattedContent, setFormattedContent] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'truth' | 'spec' | 'architecture' | 'security' | 'sync'>('truth');
   const [copiedCode, setCopiedCode] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [isStaticSample, setIsStaticSample] = useState<boolean>(false);
   const [isCachedResult, setIsCachedResult] = useState<boolean>(false);
   const [cacheAgeText, setCacheAgeText] = useState<string>('');
 
   useEffect(() => {
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => setUser(data.user));
+    supabase.auth.getUser().then(({ data, error: authErr }) => {
+      if (!authErr) setUser(data.user ?? null);
+    }).catch(() => {});
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (!session?.user) {
+        setIsSaved(false);
+      } else {
+        setIsStaticSample(false);
+      }
+    });
 
     return () => {
+      authListener?.subscription.unsubscribe();
       if (timeoutRef.current !== null) {
         window.clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
@@ -108,17 +323,44 @@ export default function HeroSection() {
     setIsLoading(false);
     setStatus('idle');
     setLoadingStep('');
+    setErrorStatus(null);
   };
 
   const handleAnalyze = async (e?: React.FormEvent, targetUrl?: string) => {
     if (e) e.preventDefault();
     const urlToFetch = (targetUrl || repoUrl).trim();
 
+    // Signed-out visitors receive a curated static sample preview without calling /api/analyze.
+    if (!user) {
+      setError(null);
+      setErrorStatus(null);
+      setSaveError(null);
+      setIsCachedResult(false);
+      setCacheAgeText('');
+      setPreviousResult(null);
+      setIsSaved(false);
+      setIsStaticSample(true);
+      setResult(STATIC_SAMPLE_PREVIEW);
+      setReadinessScore(null);
+      setFormattedContent(STATIC_SAMPLE_PREVIEW.contextMarkdown);
+      setActiveTab('truth');
+      setStatus('complete');
+      setIsLoading(false);
+      setLoadingStep('');
+      setTimeout(() => {
+        auditResultsRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
+      return;
+    }
+
     if (!urlToFetch || urlToFetch.length === 0) {
       setError('Please enter a valid public GitHub repository URL.');
+      setErrorStatus(null);
       setStatus('error');
       return;
     }
+
+    setIsStaticSample(false);
 
     if (activeAbortController) {
       activeAbortController.abort();
@@ -139,12 +381,24 @@ export default function HeroSection() {
     setStatus('running');
     setLoadingStep('1/3 Parsing Repository URL...');
     setError(null);
-    if (result && (!urlToFetch || result.repoUrl.toLowerCase().includes(urlToFetch.toLowerCase()) || urlToFetch.toLowerCase().includes(result.repoUrl.toLowerCase()))) {
+    setErrorStatus(null);
+    setSaveError(null);
+    const normalizeRepoKey = (value: string): string => {
+      const cleaned = value.trim().replace(/[?#].*$/, '').replace(/^https?:\/\/(?:www\.)?github\.com\//i, '').replace(/\.git\/?$/i, '').replace(/\/+$/, '');
+      const parts = cleaned.split('/').filter(Boolean);
+      return parts.length >= 2 ? `${parts[0]}/${parts[1]}`.toLowerCase() : cleaned.toLowerCase();
+    };
+    const isSameRepo =
+      Boolean(result) &&
+      normalizeRepoKey(result!.repoUrl) === normalizeRepoKey(urlToFetch);
+    if (isSameRepo) {
       setPreviousResult(result);
+    } else {
+      setPreviousResult(null);
+      setIsSaved(false);
     }
     setResult(null);
     setReadinessScore(null);
-    setSaveStatus(null);
 
     const storageKey = `gitcontextgen_cache_${urlToFetch.toLowerCase()}`;
 
@@ -215,7 +469,7 @@ export default function HeroSection() {
           const errJson = await res.json();
           if (errJson?.error) errText = errJson.error;
         } catch {}
-        throw new Error(errText);
+        throw Object.assign(new Error(errText), { status: res.status });
       }
 
       const payload = await res.json();
@@ -261,6 +515,11 @@ export default function HeroSection() {
         ? cause.message
         : 'Analysis failed. Please try again.';
 
+      const statusFromCause =
+        cause && typeof cause === 'object' && 'status' in cause && typeof (cause as { status?: unknown }).status === 'number'
+          ? (cause as { status: number }).status
+          : null;
+      setErrorStatus(isAbort ? null : statusFromCause);
       setError(errMessage);
     } finally {
       if (timeoutRef.current !== null) {
@@ -305,38 +564,49 @@ export default function HeroSection() {
     }
   };
 
-  const handleSaveToWorkspace = async () => {
+  const handleSaveProject = async () => {
     if (!result) return;
-    setSaveStatus('Saving workspace...');
+    if (isStaticSample || !user) {
+      window.location.href = isStaticSample
+        ? '/auth/login?next=/'
+        : `/auth/login?save_owner=${encodeURIComponent(result.owner)}&save_repo=${encodeURIComponent(result.repo)}&next=/dashboard`;
+      return;
+    }
+    setSaveError(null);
     try {
-      const saveRes = await saveProjectAction({
-        repoUrl: result.repoUrl,
-        contextMarkdown: formattedContent || result.contextMarkdown,
-        mermaidArchitecture: result.mermaidArchitecture,
-        analysis_results: result.monetizableOutputs
-          ? {
-              ...result.monetizableOutputs,
-              defaultBranch: result.defaultBranch,
-              fileTreeSummary: result.fileTreeSummary,
-              commitSha: result.commitSha,
-              totalFiles: result.totalFiles,
-              skippedFilesCount: result.skippedFilesCount,
-              sanitizedSecretsCount: result.sanitizedSecretsCount,
-              sanitizedSecretTypes: result.sanitizedSecretTypes,
-              licenseSpdx: result.licenseSpdx,
-              vulnerabilityCount: result.vulnerabilityCount,
-              criticalVulnerabilityCount: result.criticalVulnerabilityCount,
-            }
-          : undefined,
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          repo_url: result.repoUrl,
+          repo_name: `${result.owner}/${result.repo}`,
+          status: 'completed',
+          analysis_results: result.monetizableOutputs
+            ? {
+                ...result.monetizableOutputs,
+                defaultBranch: result.defaultBranch,
+                fileTreeSummary: result.fileTreeSummary,
+                commitSha: result.commitSha,
+                totalFiles: result.totalFiles,
+                skippedFilesCount: result.skippedFilesCount,
+                sanitizedSecretsCount: result.sanitizedSecretsCount,
+                sanitizedSecretTypes: result.sanitizedSecretTypes,
+                licenseSpdx: result.licenseSpdx,
+                vulnerabilityCount: result.vulnerabilityCount,
+                criticalVulnerabilityCount: result.criticalVulnerabilityCount,
+              }
+            : undefined,
+        }),
       });
-
-      if (saveRes.success) {
-        setSaveStatus(`Saved! Project ID: ${saveRes.projectId}`);
+      if (res.ok) {
+        setIsSaved(true);
+        setSaveError(null);
       } else {
-        setSaveStatus(`Error: ${saveRes.error}`);
+        const errData = await res.json().catch(() => ({}));
+        setSaveError(errData.error || 'Could not save this project to your workspace.');
       }
-    } catch (err: any) {
-      setSaveStatus(`Error: ${err?.message}`);
+    } catch {
+      setSaveError('Network error while saving project. Please try again.');
     }
   };
 
@@ -375,12 +645,12 @@ export default function HeroSection() {
       {/* Hero Main Typography Group */}
       <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 flex flex-col items-center text-center z-10 pt-2 pb-6">
         {/* Liquid Glass Tag Pill */}
-        <div className="w-full flex justify-center mb-5">
-          <div className="liquid-glass px-4 py-2 rounded-xl inline-flex items-center justify-center gap-2.5 border border-cyan-500/30 bg-zinc-950/90 shadow-[0_0_20px_rgba(6,182,212,0.15)] text-center w-fit">
-            <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 text-black rounded-md text-[11px] font-extrabold px-2.5 py-0.5 font-mono shrink-0">
+        <div className="w-full flex justify-center mb-5 px-1">
+          <div className="liquid-glass px-3 sm:px-4 py-2 rounded-xl inline-flex flex-col sm:flex-row flex-wrap items-center justify-center gap-1.5 sm:gap-2.5 border border-cyan-500/30 bg-zinc-950/90 shadow-[0_0_20px_rgba(6,182,212,0.15)] text-center max-w-full">
+            <span className="bg-gradient-to-r from-cyan-400 to-emerald-400 text-black rounded-md text-[10px] sm:text-[11px] font-extrabold px-2 sm:px-2.5 py-0.5 font-mono shrink-0">
               NEW: MCP PERSISTENT MEMORY
             </span>
-            <span className="text-xs font-medium text-zinc-300 flex items-center gap-1.5 font-mono">
+            <span className="text-[11px] sm:text-xs font-medium text-zinc-300 flex items-center justify-center gap-1.5 font-mono leading-snug">
               <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-pulse shrink-0" />
               AI Intelligence Engine &amp; SQLite Memory Layer Active
             </span>
@@ -397,7 +667,7 @@ export default function HeroSection() {
 
         {/* Subtitle Statement */}
         <p className="text-sm md:text-base text-zinc-400 font-normal max-w-2xl mx-auto mt-4 leading-relaxed text-center w-full">
-          Generate structured <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">CLAUDE.md</code>, <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">.cursor/rules</code>, and <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">AGENTS.md</code> context files from public GitHub repos. Keep architectural decisions in free local SQLite memory (<code className="text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/60 text-xs">.gitcontextgen/memory.db</code>) with local MCP lookups and Excel exports.
+          Generate structured <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">CLAUDE.md</code>, <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">.cursor/rules</code>, and <code className="text-zinc-200 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800 text-xs">AGENTS.md</code> context files from public GitHub repos. AI-powered repository analysis plans are coming soon, while local SQLite memory (<code className="text-cyan-300 bg-cyan-950/60 px-1.5 py-0.5 rounded border border-cyan-800/60 text-xs">.gitcontextgen/memory.db</code>) runs on your machine via local MCP.
         </p>
 
         {/* PLG Sandbox Input CTA with standardized mt-10 gap */}
@@ -433,7 +703,7 @@ export default function HeroSection() {
                     </>
                   ) : (
                     <>
-                      Start Free Audit <ArrowRight className="w-4 h-4 shrink-0" />
+                      Analyze Repository <ArrowRight className="w-4 h-4 shrink-0" />
                     </>
                   )}
                 </motion.button>
@@ -467,6 +737,18 @@ export default function HeroSection() {
             ))}
           </div>
 
+          {!user && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-400 font-mono">
+              <span>Previewing static sample output while signed out.</span>
+              <Link
+                href="/auth/login?next=/"
+                className="text-cyan-400 hover:text-cyan-300 underline underline-offset-4 font-semibold"
+              >
+                Sign in with GitHub
+              </Link>
+            </div>
+          )}
+
           {/* 4 Core Value Proof Pills */}
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 w-full max-w-3xl">
             <div className="px-3 py-1.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-zinc-300 text-xs font-mono flex items-center gap-2 shadow-sm">
@@ -489,27 +771,7 @@ export default function HeroSection() {
         </div>
 
         {error && (() => {
-          const errLower = error.toLowerCase();
-          const isPrivateOrNotFound =
-            errLower.includes('private') ||
-            errLower.includes('not found') ||
-            errLower.includes('404') ||
-            errLower.includes('401') ||
-            errLower.includes('unauthorized');
-          const isRateLimited =
-            errLower.includes('rate limit') ||
-            errLower.includes('403') ||
-            errLower.includes('429');
-          const isTimeout =
-            errLower.includes('timeout') ||
-            errLower.includes('timed out') ||
-            errLower.includes('too long') ||
-            errLower.includes('abort');
-          const isInvalidUrl =
-            errLower.includes('invalid') ||
-            errLower.includes('format') ||
-            errLower.includes('typo') ||
-            errLower.includes('valid public');
+          const display = classifyHeroAnalysisError(error, errorStatus);
 
           return (
             <div className="mt-4 max-w-2xl w-full mx-auto p-4 sm:p-5 rounded-2xl bg-zinc-950/95 border border-red-500/40 text-white text-xs sm:text-sm flex flex-col gap-3 text-left backdrop-blur-xl shadow-2xl animate-in fade-in duration-200">
@@ -520,53 +782,42 @@ export default function HeroSection() {
                 <div className="space-y-1 flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-white text-sm">
-                      {isPrivateOrNotFound
-                        ? 'Private Repository or Not Found'
-                        : isRateLimited
-                        ? 'GitHub API Rate Limit Reached'
-                        : isTimeout
-                        ? 'Analysis Gateway Timeout (>45s)'
-                        : isInvalidUrl
-                        ? 'Invalid Repository URL'
-                        : 'Repository Analysis Error'}
+                      {display.title}
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-red-950 border border-red-800 text-red-400 font-semibold">
-                      {isPrivateOrNotFound
-                        ? 'Public Only'
-                        : isRateLimited
-                        ? 'Rate Limited'
-                        : isTimeout
-                        ? 'Gateway Timeout'
-                        : 'Validation Error'}
+                      {display.badge}
                     </span>
                   </div>
                   <p className="text-xs text-zinc-300 leading-relaxed">
-                    {isPrivateOrNotFound
-                      ? "Private repositories aren't supported yet, or this repository does not exist. Please check the URL and make sure the repository is public."
-                      : isRateLimited
-                      ? 'The GitHub API rate limit was reached. Cached repositories load immediately; please retry uncached repositories after a moment.'
-                      : isTimeout
-                      ? 'GitHub tree streams exceeded the 45-second execution budget. Very large repositories may need to be retried.'
-                      : isInvalidUrl
-                      ? 'Please enter a valid GitHub repository in the format "owner/repo" or "https://github.com/owner/repo".'
-                      : error}
+                    {display.message}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 justify-end pt-2 border-t border-zinc-800/80 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => handleAnalyze(undefined, repoUrl)}
-                  className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-mono text-xs font-bold transition flex items-center gap-1.5 shadow-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-red-400"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Retry Analysis</span>
-                </button>
+                {display.showSignIn ? (
+                  <Link
+                    href="/auth/login?next=/"
+                    className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-mono text-xs font-bold transition flex items-center gap-1.5 shadow-md"
+                  >
+                    <GithubIcon className="w-3.5 h-3.5" />
+                    <span>Sign in with GitHub</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyze(undefined, repoUrl)}
+                    className="px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-mono text-xs font-bold transition flex items-center gap-1.5 shadow-md cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-red-400"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Retry Analysis</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setError(null);
+                    setErrorStatus(null);
                     setStatus('idle');
                   }}
                   className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono text-xs transition cursor-pointer focus-visible:ring-2 focus-visible:ring-zinc-400"
@@ -660,8 +911,39 @@ export default function HeroSection() {
       </div>
 
       {/* DEDICATED PREMIUM AGENCY AUDIT SUITE WORKSPACE */}
-      <div ref={auditResultsRef} className="relative z-20 w-full max-w-7xl mx-auto px-4 sm:px-6 py-12">
+      <div
+        id="workspace-results"
+        ref={auditResultsRef}
+        data-workspace-active={result ? 'true' : undefined}
+        className="relative z-20 w-full max-w-7xl mx-auto px-4 sm:px-6 py-12 scroll-mt-24"
+      >
         {isLoading && <LoadingSkeleton />}
+
+        {result && isStaticSample && (
+          <div
+            role="note"
+            className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 p-4 rounded-2xl bg-cyan-950/40 border border-cyan-500/40 text-xs text-cyan-100 shadow-lg"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap font-mono">
+                <span className="px-2 py-0.5 rounded bg-cyan-900/70 border border-cyan-500/40 text-cyan-200 font-bold uppercase text-[10px]">
+                  Static Sample Preview
+                </span>
+                <span className="font-semibold text-white">Not a live repository analysis</span>
+              </div>
+              <p className="text-zinc-300 leading-relaxed">
+                This curated sample illustrates GitContextGen output formatting without calling backend analysis APIs. No repository fetch, license check, vulnerability scan, secret scan, or readiness score was computed.
+              </p>
+            </div>
+            <Link
+              href="/auth/login?next=/"
+              className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black font-mono text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <GithubIcon className="w-3.5 h-3.5" />
+              <span>Sign in with GitHub</span>
+            </Link>
+          </div>
+        )}
 
         {result && isCachedResult && (
           <div className="w-full flex items-center justify-between mb-4 px-1 flex-wrap gap-2 text-xs">
@@ -688,7 +970,7 @@ export default function HeroSection() {
           </div>
         )}
 
-        {result && readinessScore && (
+        {result && !isStaticSample && readinessScore && (
           <AgentReadinessScore
             score={readinessScore}
             repoName={result.repo}
@@ -698,52 +980,47 @@ export default function HeroSection() {
           />
         )}
 
+        {saveError && result && (
+          <div
+            role="alert"
+            className="w-full mb-4 p-4 rounded-2xl bg-amber-950/60 border border-amber-500/40 text-amber-100 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-white">Could Not Save Project</span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-amber-900/70 border border-amber-500/40 text-amber-300 font-semibold">
+                  Save Error
+                </span>
+              </div>
+              <p className="text-xs text-amber-200/90 leading-relaxed">{saveError}</p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleSaveProject}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-mono text-xs font-bold transition cursor-pointer"
+              >
+                Retry Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                className="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono text-xs transition cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {result && (
           <RepoWorkspaceView
             result={result}
             previousResult={previousResult}
             isGuest={!user}
+            isStaticSample={isStaticSample}
             isSaved={isSaved}
-            onSave={async () => {
-              if (!user) {
-                window.location.href = `/auth/login?save_owner=${encodeURIComponent(result.owner)}&save_repo=${encodeURIComponent(result.repo)}&next=/dashboard`;
-                return;
-              }
-              try {
-                const res = await fetch('/api/projects', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    repo_url: result.repoUrl,
-                    repo_name: `${result.owner}/${result.repo}`,
-                    status: 'completed',
-                    analysis_results: result.monetizableOutputs
-                      ? {
-                          ...result.monetizableOutputs,
-                          defaultBranch: result.defaultBranch,
-                          fileTreeSummary: result.fileTreeSummary,
-                          commitSha: result.commitSha,
-                          totalFiles: result.totalFiles,
-                          skippedFilesCount: result.skippedFilesCount,
-                          sanitizedSecretsCount: result.sanitizedSecretsCount,
-                          sanitizedSecretTypes: result.sanitizedSecretTypes,
-                          licenseSpdx: result.licenseSpdx,
-                          vulnerabilityCount: result.vulnerabilityCount,
-                          criticalVulnerabilityCount: result.criticalVulnerabilityCount,
-                        }
-                      : undefined,
-                  }),
-                });
-                if (res.ok) {
-                  setIsSaved(true);
-                } else {
-                  const errData = await res.json().catch(() => ({}));
-                  setError(errData.error || 'Could not save this project to your workspace.');
-                }
-              } catch {
-                setError('Network error while saving project. Please try again.');
-              }
-            }}
+            onSave={handleSaveProject}
             onReSync={() => {
               const storageKey = `gitcontextgen_cache_${result.repoUrl.trim().toLowerCase()}`;
               try {

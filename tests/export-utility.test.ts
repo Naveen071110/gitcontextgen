@@ -1,12 +1,18 @@
 import {
   escapeCsvCell,
+  safeFormatIsoDate,
+  safeFormatIsoTimestamp,
   generateFileInventoryCsv,
   generateClientHandoffCsv,
   generateUnifiedCsv,
   extractInventoryRows,
   extractClientHandoffRows,
 } from '../src/lib/export/csvExporter';
-import { generateExcelWorkbook } from '../src/lib/export/excelExporter';
+import {
+  EXCEL_MAX_CELL_CHARS,
+  clampExcelCellText,
+  generateExcelWorkbook,
+} from '../src/lib/export/excelExporter';
 import { RepositoryAnalysisResult } from '../src/lib/types';
 import * as XLSX from 'xlsx';
 
@@ -290,10 +296,66 @@ export async function runExportUtilitySuite() {
   if (!minimalInvCsv.includes('File Path') || !minimalInvCsv.includes('File Type')) {
     throw new Error('Failed to generate Inventory CSV for minimal repository result');
   }
+  if (
+    minimalInvCsv.includes('98/100') ||
+    minimalInvCsv.includes('License: MIT') ||
+    minimalInvCsv.includes('12,800') ||
+    minimalInvCsv.includes('v1.6.0') ||
+    minimalInvCsv.includes('Zero-Leak Sandbox Active') ||
+    minimalInvCsv.includes('src/index.ts') ||
+    minimalInvCsv.includes('Vulnerabilities: 0')
+  ) {
+    throw new Error('Minimal Inventory CSV fabricated missing metrics, license, files, or zero-finding claims');
+  }
 
   const minimalHandoffCsv = generateClientHandoffCsv(minimalResult);
   if (!minimalHandoffCsv.includes('Category') || !minimalHandoffCsv.includes('Summary / Feature Description')) {
     throw new Error('Failed to generate Handoff CSV for minimal repository result');
+  }
+  if (minimalHandoffCsv.includes('feat_001') || minimalHandoffCsv.includes('sec_001') || minimalHandoffCsv.includes('ux_001')) {
+    throw new Error('Minimal Handoff CSV fabricated fallback deliverables or commit hashes');
+  }
+
+  // Verify Excel minimal workbook also avoids fabricated defaults & distinguishes Not Run from 0 findings
+  const minWb = XLSX.read(minimalWbBuffer, { type: 'buffer' });
+  const minExecFlat = XLSX.utils.sheet_to_json<unknown[]>(minWb.Sheets['Executive Summary'], { header: 1 })
+    .flat()
+    .map((v: unknown) => String(v || ''));
+  if (
+    minExecFlat.some(
+      (v) =>
+        v.includes('98 / 100') ||
+        v.includes('MIT / Open Source') ||
+        v.includes('v1.6.0') ||
+        v.includes('Zero-Leak Sandbox Active') ||
+        v.includes('Next.js 16 (App Router)') ||
+        v.includes('92% Token Reduction') ||
+        v.includes('0 Secrets / 0 Critical CVEs')
+    )
+  ) {
+    throw new Error('Minimal Excel Executive Summary fabricated missing metrics/license/version/framework');
+  }
+  if (!minExecFlat.some((v) => v.includes('OSV.dev Audit Not Run') || v.includes('Not run / unavailable'))) {
+    throw new Error('Minimal Excel must distinguish unrun OSV audit from 0 findings');
+  }
+  const minTopoFlat = XLSX.utils.sheet_to_json<unknown[]>(minWb.Sheets['Codebase Topology & AST'], { header: 1 })
+    .flat()
+    .map((v: unknown) => String(v || ''));
+  if (minTopoFlat.some((v) => v.includes('100% SHIELDED') || v.includes('src/index.ts'))) {
+    throw new Error('Minimal Excel Topology sheet fabricated 100% SHIELDED or src/index.ts');
+  }
+
+  // Verify CSV and Excel agree on non-zero vs 0 vulnerabilityCount
+  const zeroVulnCsv = generateFileInventoryCsv({ ...minimalResult, vulnerabilityCount: 0, criticalVulnerabilityCount: 0 });
+  if (!zeroVulnCsv.includes('0 known (0 critical)')) {
+    throw new Error('CSV must report 0 known when vulnerabilityCount is explicitly 0');
+  }
+  const zeroVulnWb = XLSX.read(await generateExcelWorkbook({ ...minimalResult, vulnerabilityCount: 0, criticalVulnerabilityCount: 0 }), { type: 'buffer' });
+  const zeroVulnExecFlat = XLSX.utils.sheet_to_json<unknown[]>(zeroVulnWb.Sheets['Executive Summary'], { header: 1 })
+    .flat()
+    .map((v: unknown) => String(v || ''));
+  if (!zeroVulnExecFlat.some((v) => v.includes('0 Known (0 Critical)'))) {
+    throw new Error('Excel must report 0 Known (0 Critical) when vulnerabilityCount is explicitly 0');
   }
 
   console.log('✅ PASS: Handled null and empty analysis sections cleanly without throwing.');
@@ -363,26 +425,392 @@ export async function runExportUtilitySuite() {
     throw new Error('Executive summary sheet missing AI AGENT archetype badge');
   }
 
-  // Verify Sheet 4 Specialized Agent Layers
+  // Verify Sheet 4 reports actual flowchartNodes (no invented GitContextGen/agent files)
   const agentArchSheet = agentWb.Sheets['Architecture & Dependency Map'];
   const agentArchData = XLSX.utils.sheet_to_json<any>(agentArchSheet, { header: 1 });
   const agentArchFlat = agentArchData.flat().map((v: any) => String(v || ''));
-  if (!agentArchFlat.some(v => v.includes('Agent Reasoning Loop')) || !agentArchFlat.some(v => v.includes('Tool Registry & Sandbox'))) {
-    throw new Error('Architecture sheet missing specialized AI Agent layers');
+  if (!agentArchFlat.some(v => v.includes('Agent Reasoning Loop'))) {
+    throw new Error('Architecture sheet missing provided flowchartNode label');
+  }
+  if (agentArchFlat.some(v => v.includes('Daily Budget Defense') || v.includes('src/lib/security/vault.ts'))) {
+    throw new Error('Architecture sheet fabricated unrelated files or budget limits');
   }
 
-  // Verify Sheet 5 Vibrant Handoff Categories & Status Badges
+  // Verify Sheet 5 uses honest commit-history labels (no fake PRODUCTION READY certification)
   const agentHandoffSheet = agentWb.Sheets['Client Handoff & Progress'];
   const agentHandoffData = XLSX.utils.sheet_to_json<any>(agentHandoffSheet, { header: 1 });
   const agentHandoffFlat = agentHandoffData.flat().map((v: any) => String(v || ''));
-  if (!agentHandoffFlat.some(v => v.includes('New Features & Agent Capabilities')) || !agentHandoffFlat.some(v => v.includes('PRODUCTION READY'))) {
-    throw new Error('Client handoff sheet missing vibrant agent categories or status badges');
+  if (!agentHandoffFlat.some(v => v.includes('New Features (From Commits)')) || !agentHandoffFlat.some(v => v.includes('FROM HISTORY (UNVERIFIED)'))) {
+    throw new Error('Client handoff sheet missing honest commit-history labels');
+  }
+  if (agentHandoffFlat.some(v => v.includes('PRODUCTION READY') || v.includes('SECURED & AUDITED'))) {
+    throw new Error('Client handoff sheet still contains fabricated certification badges');
   }
 
   console.log('✅ PASS: AI_AGENT archetype export verified across Executive, Architecture, and Handoff tabs.');
 
+  // -------------------------------------------------------------------------
+  // TEST 7: CSV Formula-Injection Hardening, Header Breakout & Round-Trip
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 7] Testing CSV formula-injection bypass fixes, header sanitization, and preservation...');
+
+  // 7A & 7B: Direct triggers + leading whitespace, C0/C1 control, zero-width, and bidi prefixes
+  const dangerousCases: Array<[string, string]> = [
+    ['=1+1', `"'=1+1"`],
+    ['+1+1', `"'+1+1"`],
+    ['-1+1', `"'-1+1"`],
+    ['@SUM(1,1)', `"'@SUM(1,1)"`],
+    ['\t=1+1', `"'\t=1+1"`],
+    ['\r=1+1', `"'\r=1+1"`],
+    ['\n=1+1', `"'\n=1+1"`],
+    ['\r\n=1+1', `"'\r\n=1+1"`],
+    [' =1+1', `"' =1+1"`],
+    ['   +1+1', `"'   +1+1"`],
+    ['\u00A0+1+1', `"'\u00A0+1+1"`],
+    ['\u000B=1+1', `"'\u000B=1+1"`],
+    ['\u000C=1+1', `"'\u000C=1+1"`],
+    ['\u0000=1+1', `"'\u0000=1+1"`],
+    ['\u001F-1+1', `"'\u001F-1+1"`],
+    ['\u0085=1+1', `"'\u0085=1+1"`],
+    ['\u200B=1+1', `"'\u200B=1+1"`],
+    ['\uFEFF+1+1', `"'\uFEFF+1+1"`],
+    ['\u202E@SUM(1,1)', `"'\u202E@SUM(1,1)"`],
+    ['\u2066=1+1', `"'\u2066=1+1"`],
+  ];
+  for (const [input, expected] of dangerousCases) {
+    const actual = escapeCsvCell(input);
+    if (actual !== expected) {
+      throw new Error(`escapeCsvCell(${JSON.stringify(input)}) expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+    }
+  }
+
+  // 7E: Preservation of normal values, negative numbers, Unicode, commas, quotes, multiline
+  const preservedCases: Array<[unknown, string]> = [
+    ['src/components/HeroSection.tsx', '"src/components/HeroSection.tsx"'],
+    ['https://github.com/facebook/react', '"https://github.com/facebook/react"'],
+    ['fix: handle a-b+c=d in parser', '"fix: handle a-b+c=d in parser"'],
+    ['Café naïve 日本語 🚀', '"Café naïve 日本語 🚀"'],
+    ['🚀 =not-a-formula', '"🚀 =not-a-formula"'],
+    ['   ', '"   "'],
+    [-42, '"-42"'],
+    [-3.14, '"-3.14"'],
+    [0, '"0"'],
+    [null, '""'],
+    [undefined, '""'],
+    ['a,"b",c', '"a,""b"",c"'],
+    ['Line 1\r\n=1+1', '"Line 1\r\n=1+1"'],
+    ['"-5"', '"""-5"""'],
+    ['-5', `"'-5"`],
+  ];
+  for (const [input, expected] of preservedCases) {
+    const actual = escapeCsvCell(input);
+    if (actual !== expected) {
+      throw new Error(`escapeCsvCell preservation(${JSON.stringify(input)}) expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+    }
+  }
+
+  // 7C: Independent CRLF/LF header breakout tests across all 6 metadata fields
+  const headerFields: Array<[string, Partial<RepositoryAnalysisResult>]> = [
+    ['owner', { owner: 'octo\r\n=1+1,"injected"' }],
+    ['repo', { repo: 'demo\n+1+1' }],
+    ['defaultBranch', { defaultBranch: 'main\r\n=1+1,"injected"' }],
+    ['licenseSpdx', { licenseSpdx: 'MIT\r\n+1+1' }],
+    ['archetype', { archetype: 'SAAS_WEB_APP\n@SUM(1,1)' as unknown as RepositoryAnalysisResult['archetype'] }],
+    ['framework', { monetizableOutputs: { ...mockResult.monetizableOutputs!, framework: 'Next.js\r\n-1+1' as unknown as NonNullable<RepositoryAnalysisResult['monetizableOutputs']>['framework'] } }],
+  ];
+  for (const [fieldName, override] of headerFields) {
+    const payload: RepositoryAnalysisResult = { ...minimalResult, ...override };
+    for (const [label, csv] of [
+      ['inventory', generateFileInventoryCsv(payload)],
+      ['handoff', generateClientHandoffCsv(payload)],
+      ['unified', generateUnifiedCsv(payload)],
+    ] as const) {
+      const headerBlock = csv.split('\r\n\r\n')[0];
+      const headerLines = headerBlock.split('\r\n');
+      if (headerLines.length !== 8) {
+        throw new Error(`Header breakout in ${label} CSV for field "${fieldName}": expected 8 lines, got ${headerLines.length}`);
+      }
+      if (!headerLines.every((line) => line.startsWith('#'))) {
+        throw new Error(`Uncommented line injected into ${label} CSV header for field "${fieldName}": ${JSON.stringify(headerLines)}`);
+      }
+    }
+  }
+
+  // 7D: Export-path tests incl. untrimmed cursorRules[].filename & framework and crafted paths/commits
+  const hostileRepo: RepositoryAnalysisResult = {
+    repoUrl: 'https://github.com/octo/demo',
+    owner: 'octo',
+    repo: 'demo',
+    defaultBranch: 'main',
+    analyzedAt: '2026-12-23T00:00:00.000Z',
+    fileTreeSummary: [
+      '[FILE] =1+1.ts (1.0 KB)',
+      '[FILE] \u00A0+2+2.ts (1.0 KB)',
+      '[FILE] normal/app.ts (2.0 KB)',
+    ].join('\n'),
+    contextMarkdown: '# Safe Context',
+    mermaidArchitecture: 'graph TD; A-->B;',
+    monetizableOutputs: {
+      framework: 'Next.js',
+      onboarding: { claudeMd: '# Safe', agentsMd: '# Safe', devCommands: [], stylingStandards: '', componentRules: '' },
+      cursorRules: [
+        {
+          filename: ' =evil.mdc',
+          content: 'globs: \u202E@SUM(1,1)\nalwaysApply: true\n',
+          framework: '\n+framework',
+        },
+        {
+          filename: 'src,rule "quoted".mdc',
+          content: 'globs: src/**/*.ts\nalwaysApply: false\n',
+          framework: 'Next.js',
+        },
+      ],
+      architecture: { mermaidGraph: 'graph TD; A-->B;', flowchartNodes: [] },
+      clientHandoffReport: {
+        title: 'Handoff',
+        summary: 'Summary',
+        categories: {
+          newFeatures: ['-  =feat [abcdef1]', '- line1\r\nline2,"q" [abcdef2]'],
+          securityMaintenance: ['\u202E@SUM(1,1) [abcdef3]'],
+          userExperience: ['\n+ux [abcdef4]'],
+        },
+        markdown: '',
+      },
+    },
+  };
+
+  const hostileInv = generateFileInventoryCsv(hostileRepo);
+  if (!hostileInv.includes(`"'=1+1.ts"`) || !hostileInv.includes(`"'+2+2.ts"`)) {
+    throw new Error('Inventory CSV failed to neutralize formula-like file paths');
+  }
+  const hostileHandoff = generateClientHandoffCsv(hostileRepo);
+  if (!hostileHandoff.includes(`"'=feat [abcdef1]"`) || !hostileHandoff.includes(`"'\u202E@SUM(1,1) [abcdef3]"`) || !hostileHandoff.includes(`"'+ux [abcdef4]"`)) {
+    throw new Error(`Handoff CSV failed to neutralize formula-like commit messages: ${hostileHandoff}`);
+  }
+  const hostileUnified = generateUnifiedCsv(hostileRepo);
+  if (!hostileUnified.includes(`"' =evil.mdc"`) || !hostileUnified.includes(`"'\u202E@SUM(1,1)"`) || !hostileUnified.includes(`"'\n+framework"`)) {
+    throw new Error(`Unified CSV failed to neutralize untrimmed cursorRules fields: ${hostileUnified}`);
+  }
+
+  // 7F: Round-trip CSV structure check using already-installed SheetJS (XLSX) parser
+  const dataOnlyCsv = [
+    ['ColA', 'ColB', 'ColC', 'ColD'],
+    ['normal/path.ts', 'Next.js, React', 'He said "Ship It"', 'Line 1\r\nLine 2'],
+    [' =1+1', '\u00A0+2+2', '\u202E@SUM(1,1)', -42],
+  ]
+    .map((r) => r.map(escapeCsvCell).join(','))
+    .join('\r\n');
+  const parsedCsvWb = XLSX.read(dataOnlyCsv, { type: 'string', raw: true });
+  const parsedRows = XLSX.utils.sheet_to_json<unknown[]>(parsedCsvWb.Sheets[parsedCsvWb.SheetNames[0]], { header: 1 });
+  if (parsedRows.length !== 3 || parsedRows.some((r) => r.length !== 4)) {
+    throw new Error(`CSV round-trip row/column mismatch via SheetJS: ${JSON.stringify(parsedRows)}`);
+  }
+  if (parsedRows[1][1] !== 'Next.js, React' || parsedRows[1][2] !== 'He said "Ship It"' || String(parsedRows[1][3]).replace(/\r\n/g, '\n') !== 'Line 1\nLine 2') {
+    throw new Error(`CSV round-trip altered commas/quotes/multiline content: ${JSON.stringify(parsedRows[1])}`);
+  }
+  if (parsedRows[2][0] !== "' =1+1" || parsedRows[2][1] !== "'\u00A0+2+2" || parsedRows[2][2] !== "'\u202E@SUM(1,1)") {
+    throw new Error(`CSV round-trip did not preserve neutralized prefixes: ${JSON.stringify(parsedRows[2])}`);
+  }
+
+  console.log('✅ PASS: CSV formula-injection bypasses, header breakout, preservation, and SheetJS round-trip verified.');
+
+  // -------------------------------------------------------------------------
+  // TEST 8: Non-Finite CSV Numbers, Malformed Dates & Excel 32,767-Char Limit
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 8] Testing non-finite CSV numbers, malformed dates, and Excel 32,767-char cell cap...');
+
+  // 8a. Non-finite numbers -> empty quoted string; finite values preserved verbatim
+  for (const nonFinite of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    const out = escapeCsvCell(nonFinite);
+    if (out !== '""') {
+      throw new Error(`Expected '""' for non-finite number ${String(nonFinite)}, got: ${out}`);
+    }
+  }
+  if (escapeCsvCell(-5) !== '"-5"' || escapeCsvCell(0) !== '"0"' || escapeCsvCell(3.14) !== '"3.14"') {
+    throw new Error('Finite numeric serialization regressed');
+  }
+
+  // 8b. Safe date formatting (no RangeError, no fabricated today's date)
+  if (safeFormatIsoDate('not-a-date') !== 'Invalid date' || safeFormatIsoTimestamp('not-a-date') !== 'Invalid date') {
+    throw new Error('Malformed date string must return "Invalid date"');
+  }
+  if (safeFormatIsoDate('') !== 'Not recorded' || safeFormatIsoDate('   ') !== 'Not recorded') {
+    throw new Error('Empty/whitespace date must return "Not recorded"');
+  }
+  if (safeFormatIsoTimestamp(12345 as unknown as string) !== 'Not recorded') {
+    throw new Error('Non-string analyzedAt must return "Not recorded"');
+  }
+  if (safeFormatIsoDate('2026-09-12T12:00:00.000Z') !== '2026-09-12') {
+    throw new Error('Valid ISO date formatting regressed');
+  }
+  if (safeFormatIsoTimestamp('2026-09-12T12:00:00.000Z') !== '2026-09-12T12:00:00.000Z') {
+    throw new Error('Valid ISO timestamp formatting regressed');
+  }
+
+  const malformedDateResult: RepositoryAnalysisResult = {
+    ...minimalResult,
+    analyzedAt: 'not-a-date',
+  };
+  const todayIsoDate = new Date().toISOString().split('T')[0];
+  const malformedInvCsv = generateFileInventoryCsv(malformedDateResult);
+  if (!malformedInvCsv.includes('Date: Invalid date') || malformedInvCsv.includes(`Date: ${todayIsoDate}`)) {
+    throw new Error(`Malformed analyzedAt in CSV must emit "Invalid date" without fabricating today: ${malformedInvCsv}`);
+  }
+  const malformedWb = XLSX.read(await generateExcelWorkbook(malformedDateResult), { type: 'buffer' });
+  const malformedExecFlat = XLSX.utils.sheet_to_json<unknown[]>(malformedWb.Sheets['Executive Summary'], { header: 1 })
+    .flat()
+    .map((v: unknown) => String(v || ''));
+  if (!malformedExecFlat.some((v) => v.includes('Analyzed: Invalid date')) || !malformedExecFlat.includes('Invalid date')) {
+    throw new Error('Malformed analyzedAt in Excel must emit "Invalid date" without throwing');
+  }
+  const emptyDateCsv = generateFileInventoryCsv(minimalResult);
+  if (!emptyDateCsv.includes('Date: Not recorded')) {
+    throw new Error('Empty analyzedAt in CSV must emit "Not recorded" without fabricating today');
+  }
+
+  // 8c. clampExcelCellText boundary & surrogate-pair safety
+  const exactLimit = 'a'.repeat(EXCEL_MAX_CELL_CHARS);
+  if (clampExcelCellText(exactLimit) !== exactLimit) {
+    throw new Error('Exact 32,767-char cell must not be truncated');
+  }
+  const noticeLen = '\n\n[... Truncated at Excel 32,767-character cell limit ...]'.length;
+  const boundaryIdx = EXCEL_MAX_CELL_CHARS - noticeLen - 1;
+  const surrogateInput = `${'x'.repeat(boundaryIdx)}🚀${'y'.repeat(1000)}`;
+  const clampedSurrogate = clampExcelCellText(surrogateInput);
+  if (clampedSurrogate.length > EXCEL_MAX_CELL_CHARS) {
+    throw new Error(`Clamped text exceeded limit: ${clampedSurrogate.length}`);
+  }
+  for (let i = 0; i < clampedSurrogate.length; i++) {
+    const code = clampedSurrogate.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = clampedSurrogate.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new Error(`Unpaired high surrogate left at index ${i}`);
+      }
+      i++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      throw new Error(`Unpaired low surrogate left at index ${i}`);
+    }
+  }
+
+  // 8d. Full workbook generation & XLSX round-trip with oversized strings across ALL 5 tabs (incl. Tab 4)
+  const assertNoUnpairedSurrogates = (text: string, context: string) => {
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = text.charCodeAt(i + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) {
+          throw new Error(`${context}: unpaired high surrogate at index ${i}`);
+        }
+        i++;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        throw new Error(`${context}: unpaired low surrogate at index ${i}`);
+      }
+    }
+  };
+
+  const oversizedMarkdown = `${'x'.repeat(boundaryIdx)}🚀${'M'.repeat(45000)}`;
+  const oversizedNodeLabel = `${'n'.repeat(boundaryIdx)}🚀${'L'.repeat(40000)}`;
+  const multiMatchPaths = [1, 2, 3, 4].map((i) => `[FILE] alpha_${i}_${'f'.repeat(10000)}.ts (1.0 KB)`);
+  const oversizedResult: RepositoryAnalysisResult = {
+    ...mockResult,
+    owner: 'o'.repeat(35000),
+    repo: 'r'.repeat(35000),
+    defaultBranch: 'b'.repeat(35000),
+    licenseSpdx: 'l'.repeat(35000),
+    repoUrl: `https://example.com/${'u'.repeat(35000)}`,
+    commitSha: 'c'.repeat(35000),
+    fileTreeSummary: [`[FILE] ${'p'.repeat(40000)}.ts (1.0 KB)`, ...multiMatchPaths].join('\n'),
+    monetizableOutputs: {
+      ...mockResult.monetizableOutputs!,
+      framework: 'k'.repeat(35000) as unknown as NonNullable<RepositoryAnalysisResult['monetizableOutputs']>['framework'],
+      onboarding: {
+        ...mockResult.monetizableOutputs!.onboarding,
+        claudeMd: oversizedMarkdown,
+      },
+      cursorRules: [
+        {
+          filename: `${'q'.repeat(35000)}.mdc`,
+          content: `---\nglobs: ${'g'.repeat(35000)}\nalwaysApply: true\n---\n${oversizedMarkdown}`,
+          framework: 'w'.repeat(35000),
+        },
+      ],
+      architecture: {
+        mermaidGraph: 'graph TD; A-->B;',
+        flowchartNodes: [
+          {
+            id: 'I'.repeat(35000),
+            label: oversizedNodeLabel,
+            type: 'T'.repeat(35000),
+          },
+          {
+            id: 'ALPHA',
+            label: 'alpha',
+            type: 'module',
+          },
+        ],
+      },
+      clientHandoffReport: {
+        ...mockResult.monetizableOutputs!.clientHandoffReport,
+        categories: {
+          newFeatures: ['S'.repeat(40000)],
+          securityMaintenance: [],
+          userExperience: [],
+        },
+      },
+    },
+  };
+  const oversizedBuffer = await generateExcelWorkbook(oversizedResult);
+  const oversizedWb = XLSX.read(oversizedBuffer, { type: 'buffer' });
+  const tabsWithTruncation = new Set<string>();
+  for (const sheetName of oversizedWb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(oversizedWb.Sheets[sheetName], { header: 1 });
+    for (const row of rows) {
+      for (const cellVal of row) {
+        if (typeof cellVal === 'string') {
+          if (cellVal.length > EXCEL_MAX_CELL_CHARS) {
+            throw new Error(`Sheet "${sheetName}" contains cell exceeding ${EXCEL_MAX_CELL_CHARS} chars (${cellVal.length})`);
+          }
+          assertNoUnpairedSurrogates(cellVal, `Sheet "${sheetName}"`);
+          if (cellVal.includes('Truncated at Excel 32,767-character cell limit')) {
+            tabsWithTruncation.add(sheetName);
+          }
+        }
+      }
+    }
+  }
+  for (const expectedSheet of [
+    'Executive Summary',
+    'Codebase Topology & AST',
+    'Generated AI Rules & Context',
+    'Architecture & Dependency Map',
+    'Client Handoff & Progress',
+  ]) {
+    if (!tabsWithTruncation.has(expectedSheet)) {
+      throw new Error(`Expected truncation notice in sheet "${expectedSheet}"`);
+    }
+  }
+  // Explicitly verify Tab 4 oversized node fields (module, files, state, nodeKey) are all clamped
+  const archRows = XLSX.utils.sheet_to_json<unknown[]>(oversizedWb.Sheets['Architecture & Dependency Map'], { header: 1 });
+  const oversizedNodeRow = archRows[4]; // Row 5 (index 4): first data row
+  if (!oversizedNodeRow || oversizedNodeRow.length < 5) {
+    throw new Error('Missing expected Tab 4 oversized node row');
+  }
+  for (const colIdx of [0, 3, 4]) {
+    const val = String(oversizedNodeRow[colIdx] ?? '');
+    if (val.length > EXCEL_MAX_CELL_CHARS || !val.includes('Truncated at Excel 32,767-character cell limit')) {
+      throw new Error(`Tab 4 col ${colIdx} oversized node cell was not clamped safely (len=${val.length})`);
+    }
+  }
+  const alphaMatchedFilesCell = String(archRows[5]?.[1] ?? '');
+  if (alphaMatchedFilesCell.length > EXCEL_MAX_CELL_CHARS || !alphaMatchedFilesCell.includes('Truncated at Excel 32,767-character cell limit')) {
+    throw new Error(`Tab 4 joined matchedFiles cell was not clamped safely (len=${alphaMatchedFilesCell.length})`);
+  }
+
+  console.log('✅ PASS: Non-finite CSV numbers, malformed dates, and Excel 32,767-char limit verified.');
+
   console.log('\n========================================================================');
-  console.log('🎉 PHASE 8: EXCEL & CSV EXPORT UTILITY SUITE PASSED 100% (7/7 ASSERTIONS)');
+  console.log('🎉 PHASE 8: EXCEL & CSV EXPORT UTILITY SUITE PASSED 100% (9/9 ASSERTIONS)');
   console.log('========================================================================\n');
 }
 

@@ -4,27 +4,59 @@ Object.assign(process.env, {
 });
 
 import assert from 'assert';
-import {
-  buildCondensedAstContext,
-  computeCommitCacheKey,
-  checkUsageLimits,
-  incrementUsageCounter,
-  generateDeepSeekContext,
-  generateLocalFallbackContext,
-  calculateDeepSeekCost,
-  getDeepSeekCircuitBreakerState,
-  resetDeepSeekCircuitBreaker,
-  setMockDailySpending,
-  STATIC_SYSTEM_PROMPT_PREFIX,
-  DEEPSEEK_MODEL,
-  MAX_INPUT_CHARS,
-  MAX_COMPLETION_TOKENS,
-  GUEST_DAILY_FREE_LIMIT,
-  cacheLlmOutput,
-} from '../src/lib/services/deepseekService';
-import { POST } from '../src/app/api/analyze/route';
+import Module from 'module';
+
+const TEST_FOUNDER_ID = '33333333-4444-4555-8666-777777777777';
+const TEST_NON_FOUNDER_ID = '55555555-6666-4777-8888-999999999999';
+let mockAuthUser: { id: string } | null = null;
+
+const originalLoad = (Module as unknown as { _load: (...args: unknown[]) => unknown })._load;
+(Module as unknown as { _load: (request: string, parent: unknown, isMain: boolean) => unknown })._load = function (
+  request: string,
+  parent: unknown,
+  isMain: boolean
+) {
+  if (request === '@/lib/supabase/server' || request === './supabase/server') {
+    const real = originalLoad.apply(this, [request, parent, isMain]) as typeof import('../src/lib/supabase/server');
+    return {
+      ...real,
+      createClient: async () => ({
+        auth: {
+          getUser: async () => ({
+            data: { user: mockAuthUser },
+            error: null,
+          }),
+        },
+      }),
+    };
+  }
+  return originalLoad.apply(this, [request, parent, isMain]);
+};
 
 async function runDeepSeekGuardrailSuite() {
+  const prevFounderIds = process.env.FOUNDER_TEST_USER_IDS;
+  process.env.FOUNDER_TEST_USER_IDS = TEST_FOUNDER_ID;
+
+  const {
+    buildCondensedAstContext,
+    computeCommitCacheKey,
+    checkUsageLimits,
+    generateDeepSeekContext,
+    generateLocalFallbackContext,
+    calculateDeepSeekCost,
+    recordUsageTokens,
+    getDeepSeekCircuitBreakerState,
+    resetDeepSeekCircuitBreaker,
+    setMockDailySpending,
+    STATIC_SYSTEM_PROMPT_PREFIX,
+    DEEPSEEK_MODEL,
+    MAX_INPUT_CHARS,
+    MAX_COMPLETION_TOKENS,
+    cacheLlmOutput,
+  } = await import('../src/lib/services/deepseekService');
+  const { POST } = await import('../src/app/api/analyze/route');
+
+  try {
   console.log('='.repeat(78));
   console.log('🧠 PHASE 10: DEEPSEEK COST-GUARDRAIL, ANTI-ABUSE & TOKEN LIMITS SUITE');
   console.log('='.repeat(78));
@@ -100,6 +132,7 @@ async function runDeepSeekGuardrailSuite() {
     repoOwner,
     repoName,
     commitSha,
+    userId: TEST_FOUNDER_ID,
     userIp: '198.51.100.1',
     condensedAstContext: condensedAst,
   });
@@ -111,70 +144,105 @@ async function runDeepSeekGuardrailSuite() {
   console.log('✅ PASS: SHA-256 commit hash L2 cache gatekeeping verified.');
 
   // --------------------------------------------------------------------------
-  // [TEST 3] Guest IP Rate Limiting & 3-Request Deterministic Fallback
+  // [TEST 3] Anonymous & Non-Founder AI Denial (Zero Cache Disclosure)
   // --------------------------------------------------------------------------
-  console.log('\n[TEST 3] Testing guest rate limiting (3 consecutive requests from same IP)...');
+  console.log('\n[TEST 3] Testing anonymous guest & non-founder LLM denial (fail-closed)...');
   const testGuestIp = '203.0.113.99';
 
-  // Request 1: Allowed (1/2 free)
-  const req1Check = await checkUsageLimits(undefined, testGuestIp, 'FREE');
-  assert.strictEqual(req1Check.canUseLlm, true, 'Guest request 1 must be permitted');
-  await incrementUsageCounter(undefined, testGuestIp, 'FREE');
-  console.log('  ✓ Request 1: Allowed (1/2 free daily analyses used)');
-
-  // Request 2: Allowed (2/2 free)
-  const req2Check = await checkUsageLimits(undefined, testGuestIp, 'FREE');
-  assert.strictEqual(req2Check.canUseLlm, true, 'Guest request 2 must be permitted');
-  await incrementUsageCounter(undefined, testGuestIp, 'FREE');
-  console.log('  ✓ Request 2: Allowed (2/2 free daily analyses used)');
-
-  // Request 3: Blocked from LLM, seamlessly falls back to 100% local deterministic engine
-  const req3Check = await checkUsageLimits(undefined, testGuestIp, 'FREE');
-  assert.strictEqual(req3Check.canUseLlm, false, 'Guest request 3 must be blocked from LLM');
+  const anonLimitCheck = await checkUsageLimits(undefined, testGuestIp, 'FREE');
+  assert.strictEqual(anonLimitCheck.canUseLlm, false, 'Anonymous guest must be blocked from LLM');
   assert.ok(
-    req3Check.reason?.includes('Guest daily free limit reached'),
-    `Reason must indicate guest limit reached: ${req3Check.reason}`
+    anonLimitCheck.reason?.includes('Founder-only AI access restricted'),
+    `Reason must indicate founder-only restriction: ${anonLimitCheck.reason}`
   );
 
-  const fallbackResult = await generateDeepSeekContext({
+  const nonFounderLimitCheck = await checkUsageLimits(TEST_NON_FOUNDER_ID, testGuestIp, 'FREE');
+  assert.strictEqual(nonFounderLimitCheck.canUseLlm, false, 'Non-founder must be blocked from LLM');
+
+  // Seed cache for this repo/commit and confirm unauthorized callers cannot read cached LLM output
+  await cacheLlmOutput('org', 'guest-app', 'commit_unique_3', {
+    content: '### Secret Cached Founder Analysis',
+    engine: 'deepseek',
+    cached: true,
+  });
+
+  const anonFallback = await generateDeepSeekContext({
     repoOwner: 'org',
     repoName: 'guest-app',
     commitSha: 'commit_unique_3',
     userIp: testGuestIp,
     condensedAstContext: condensedAst,
   });
+  assert.strictEqual(anonFallback.engine, 'local', 'Anonymous request must fall back to local engine');
+  assert.strictEqual(anonFallback.cached, false, 'Anonymous request must NOT read cached LLM output');
+  assert.ok(!anonFallback.content.includes('Secret Cached Founder Analysis'));
+  assert.ok(anonFallback.reason?.includes('Founder-only AI access restricted'));
 
-  assert.strictEqual(fallbackResult.engine, 'local', 'Request 3 must fall back to local engine');
-  assert.strictEqual(fallbackResult.cached, false);
-  assert.ok(
-    fallbackResult.reason?.includes('Guest daily free limit reached'),
-    'Fallback must report guest limit reason'
-  );
-  assert.ok(fallbackResult.content.includes('Deterministic AST Context Dossier'));
-  console.log('  ✓ Request 3: Seamlessly fell back to local deterministic engine without error ($0 LLM cost)');
-  console.log('✅ PASS: Guest rate limiting & 3rd request fallback verified.');
+  const nonFounderFallback = await generateDeepSeekContext({
+    repoOwner: 'org',
+    repoName: 'guest-app',
+    commitSha: 'commit_unique_3',
+    userId: TEST_NON_FOUNDER_ID,
+    userIp: testGuestIp,
+    condensedAstContext: condensedAst,
+  });
+  assert.strictEqual(nonFounderFallback.engine, 'local', 'Non-founder request must fall back to local engine');
+  assert.strictEqual(nonFounderFallback.cached, false, 'Non-founder request must NOT read cached LLM output');
+  assert.ok(!nonFounderFallback.content.includes('Secret Cached Founder Analysis'));
+  console.log('  ✓ Anonymous & non-founder requests denied before cache lookup ($0 LLM cost)');
+  console.log('✅ PASS: Guest/non-founder AI denial & zero cache disclosure verified.');
 
   // --------------------------------------------------------------------------
   // [TEST 4] Model Selection, Prompt Caching & Hard Output Token Caps
   // --------------------------------------------------------------------------
-  console.log('\n[TEST 4] Verifying model configuration, prompt caching & completion caps...');
-  assert.strictEqual(DEEPSEEK_MODEL, 'deepseek-chat', 'Must target deepseek-chat (V3)');
+  console.log('\n[TEST 4] Verifying model configuration, prompt caching, peak pricing & clamping...');
+  assert.strictEqual(DEEPSEEK_MODEL, 'deepseek-flash', 'Must target deepseek-flash (V4 Flash)');
   assert.strictEqual(MAX_COMPLETION_TOKENS, 1200, 'Must cap completion tokens at 1200');
 
   // Verify static prefix for prompt caching
   assert.ok(STATIC_SYSTEM_PROMPT_PREFIX.includes("GitContextGen's High-Precision Repository Intelligence Engine"));
   assert.ok(STATIC_SYSTEM_PROMPT_PREFIX.length > 256, 'Prefix must be long enough to align with DeepSeek 64-token cache blocks');
 
-  // Test cost calculation formula
-  // 2,500 prompt tokens + 750 completion tokens = (2500 * 0.14 + 750 * 0.28) / 1,000,000 = $0.000560
+  // Conservative V4 Flash peak rates: $0.30 miss / $0.006 hit / $1.20 output per 1M tokens
+  // 2,500 miss * $0.30 + 750 out * $1.20 = (750 + 900) / 1,000,000 = $0.001650
   const cost = calculateDeepSeekCost(2500, 750, 0);
-  assert.strictEqual(cost, 0.00056, 'Cost calculation must reflect $0.14/1M input and $0.28/1M output');
+  assert.strictEqual(cost, 0.00165, 'Cost calculation must reflect $0.30/1M input miss and $1.20/1M output peak rates');
 
-  const cachedCost = calculateDeepSeekCost(2500, 750, 2000); // 2000 tokens cached at $0.014/1M
-  // (500 * 0.14 + 2000 * 0.014 + 750 * 0.28) / 1,000,000 = (70 + 28 + 210) / 1M = 0.000308
-  assert.strictEqual(cachedCost, 0.000308, 'Prompt cache hit cost must reflect $0.014/1M');
-  console.log(`  ✓ Cost calculation validated: Standard=$${cost.toFixed(6)}, Cached=$${cachedCost.toFixed(6)}`);
-  console.log('✅ PASS: Model configuration & token pricing verified.');
+  // 500 miss * $0.30 + 2,000 hit * $0.006 + 750 out * $1.20 = (150 + 12 + 900) / 1,000,000 = $0.001062
+  const cachedCost = calculateDeepSeekCost(2500, 750, 2000);
+  assert.strictEqual(cachedCost, 0.001062, 'Prompt cache hit cost must reflect $0.006/1M peak rate');
+
+  // Cache-hit tokens clamped to prompt token count (never negative uncached input)
+  const clampedHitCost = calculateDeepSeekCost(1000, 500, 2500);
+  assert.strictEqual(clampedHitCost, 0.000606, 'cacheHitTokens > promptTokens must clamp to promptTokens');
+
+  // Negative, NaN, and non-finite token counts clamp to 0
+  assert.strictEqual(calculateDeepSeekCost(-100, Number.NaN, Number.POSITIVE_INFINITY), 0, 'Invalid/negative counts must clamp to 0');
+  assert.strictEqual(calculateDeepSeekCost(1000, -50, -20), 0.0003, 'Negative completion and cacheHit must clamp to 0');
+
+  // recordUsageTokens: prompt_tokens_details.cached_tokens fallback + no double-counting reasoning_tokens
+  resetDeepSeekCircuitBreaker();
+  const fallbackHitCost = await recordUsageTokens('cost-test-user', {
+    prompt_tokens: 2500,
+    completion_tokens: 750,
+    total_tokens: 3250,
+    prompt_tokens_details: { cached_tokens: 2000 },
+    completion_tokens_details: { reasoning_tokens: 400 },
+  });
+  assert.strictEqual(
+    fallbackHitCost,
+    0.001062,
+    'recordUsageTokens must read prompt_tokens_details.cached_tokens and NOT double-count reasoning_tokens'
+  );
+  const negativeUsageCost = await recordUsageTokens('cost-test-user', {
+    prompt_tokens: -10,
+    completion_tokens: Number.NaN,
+    prompt_cache_hit_tokens: Number.POSITIVE_INFINITY,
+  });
+  assert.strictEqual(negativeUsageCost, 0, 'recordUsageTokens must clamp negative/NaN/non-finite fields to 0');
+  resetDeepSeekCircuitBreaker();
+  console.log(`  ✓ Peak cost validated: Standard=$${cost.toFixed(6)}, Cached=$${cachedCost.toFixed(6)}, Clamped=$${clampedHitCost.toFixed(6)}`);
+  console.log('✅ PASS: Model configuration, conservative peak pricing & token clamping verified.');
 
   // --------------------------------------------------------------------------
   // [TEST 5] Backend Circuit Breaker & Hard Daily Budget Caps
@@ -192,6 +260,7 @@ async function runDeepSeekGuardrailSuite() {
     repoOwner: 'acme',
     repoName: 'budget-repo',
     commitSha: 'commit_budget_trip',
+    userId: TEST_FOUNDER_ID,
     userIp: '127.0.0.1',
     condensedAstContext: condensedAst,
   });
@@ -237,6 +306,22 @@ async function runDeepSeekGuardrailSuite() {
     deepseekEnhanced: false,
   });
 
+  mockAuthUser = null;
+  const unauthRes = await POST(
+    new Request('http://localhost:3000/api/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '198.51.100.77, 10.0.0.1',
+      },
+      body: JSON.stringify({
+        url: 'https://github.com/facebook/react',
+      }),
+    })
+  );
+  assert.strictEqual(unauthRes.status, 401, 'Unauthenticated /api/analyze must return 401');
+
+  mockAuthUser = { id: TEST_FOUNDER_ID };
   const req = new Request('http://localhost:3000/api/analyze', {
     method: 'POST',
     headers: {
@@ -249,17 +334,23 @@ async function runDeepSeekGuardrailSuite() {
   });
 
   const res = await POST(req);
-  assert.strictEqual(res.status, 200, 'Must return 200 OK');
+  assert.strictEqual(res.status, 200, 'Must return 200 OK for verified founder');
   const body = await res.json();
   assert.ok(body.success, 'Response must be success');
   assert.ok(body.analysisEngine === 'deepseek' || body.analysisEngine === 'local', 'Must return valid analysisEngine');
   assert.strictEqual(typeof body.deepseekEnhanced, 'boolean', 'Must return boolean deepseekEnhanced');
-  console.log(`  ✓ /api/analyze response: analysisEngine = "${body.analysisEngine}", deepseekEnhanced = ${body.deepseekEnhanced}`);
+  console.log(`  ✓ /api/analyze response: unauth=401, founder=200, analysisEngine="${body.analysisEngine}", deepseekEnhanced=${body.deepseekEnhanced}`);
   console.log('✅ PASS: /api/analyze engine tags verified.');
 
   console.log('\n' + '='.repeat(78));
   console.log('🎉 PHASE 10: DEEPSEEK COST-GUARDRAIL SUITE PASSED 100% (7/7 ASSERTIONS)');
   console.log('='.repeat(78));
+  } finally {
+    mockAuthUser = null;
+    if (prevFounderIds === undefined) delete process.env.FOUNDER_TEST_USER_IDS;
+    else process.env.FOUNDER_TEST_USER_IDS = prevFounderIds;
+    (Module as unknown as { _load: (...args: unknown[]) => unknown })._load = originalLoad;
+  }
 }
 
 runDeepSeekGuardrailSuite().catch(err => {

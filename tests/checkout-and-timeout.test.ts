@@ -4,11 +4,37 @@ Object.assign(process.env, {
 });
 
 import assert from 'assert';
-import { POST as analyzePost } from '../src/app/api/analyze/route';
+import Module from 'module';
 import { POST as checkoutPost } from '../src/app/api/checkout/route';
 import { getAppUrl, getCheckoutReturnUrl, getCheckoutCancelUrl } from '../src/lib/payments/dodo';
 import { DODO_PRODUCTS } from '../src/lib/products';
 import { APP_ORIGIN } from '../src/lib/config';
+
+const TEST_FOUNDER_ID = '44444444-5555-4666-8777-888888888888';
+let mockSupabaseUser: { id: string } | null = null;
+
+const originalLoad = (Module as unknown as { _load: (...args: unknown[]) => unknown })._load;
+(Module as unknown as { _load: (request: string, parent: unknown, isMain: boolean) => unknown })._load = function (
+  request: string,
+  parent: unknown,
+  isMain: boolean
+) {
+  if (request === '@/lib/supabase/server' || request === './supabase/server') {
+    const real = originalLoad.apply(this, [request, parent, isMain]) as typeof import('../src/lib/supabase/server');
+    return {
+      ...real,
+      createClient: async () => ({
+        auth: {
+          getUser: async () => ({
+            data: { user: mockSupabaseUser },
+            error: null,
+          }),
+        },
+      }),
+    };
+  }
+  return originalLoad.apply(this, [request, parent, isMain]);
+};
 
 async function runCheckoutAndTimeoutSuite() {
   console.log('='.repeat(78));
@@ -105,44 +131,68 @@ async function runCheckoutAndTimeoutSuite() {
   }
 
   // -------------------------------------------------------------------------
-  // [TEST 3] Analyzer API Route: Missing target returns 400 with correlation ID
+  // [TEST 3] Analyzer API Route: Unauthenticated rejected (401), authorized missing target returns 400
   // -------------------------------------------------------------------------
-  console.log('\n[TEST 3] Testing /api/analyze validation error handling & correlation ID...');
-  const invalidAnalyzeReq = new Request('http://localhost:3000/api/analyze', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  });
+  const { POST: analyzePost } = await import('../src/app/api/analyze/route');
+  const prevFounderIds = process.env.FOUNDER_TEST_USER_IDS;
+  try {
+    delete process.env.FOUNDER_TEST_USER_IDS;
+    mockSupabaseUser = null;
 
-  const invalidAnalyzeRes = await analyzePost(invalidAnalyzeReq);
-  const invalidAnalyzeData = await invalidAnalyzeRes.json();
+    console.log('\n[TEST 3] Testing /api/analyze auth boundary (401) & validation error handling (400)...');
+    const unauthAnalyzeRes = await analyzePost(
+      new Request('http://localhost:3000/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://github.com/facebook/react' }),
+      })
+    );
+    assert.strictEqual(unauthAnalyzeRes.status, 401, 'Unauthenticated analyze POST must return 401');
 
-  assert.strictEqual(invalidAnalyzeRes.status, 400, 'Empty analyze POST must return 400 Bad Request');
-  assert.ok(invalidAnalyzeData.error, 'Response must contain error message');
-  assert.ok(invalidAnalyzeData.requestId, 'Response must include correlation requestId');
-  assert.ok(invalidAnalyzeData.requestId.startsWith('req_'), 'RequestId must be prefixed with req_');
-  console.log(`✅ PASS: Analyzer validation returns clean 400 with correlation ID (${invalidAnalyzeData.requestId}).`);
+    process.env.FOUNDER_TEST_USER_IDS = TEST_FOUNDER_ID;
+    mockSupabaseUser = { id: TEST_FOUNDER_ID };
 
-  // -------------------------------------------------------------------------
-  // [TEST 4] Analyzer API Route: Non-existent / slow repo handling
-  // -------------------------------------------------------------------------
-  console.log('\n[TEST 4] Testing /api/analyze failure handling & non-2xx status code...');
-  const nonExistentReq = new Request('http://localhost:3000/api/analyze', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: 'https://github.com/invalid-org-name-0000000/non-existent-repo-9999999' }),
-  });
+    const invalidAnalyzeReq = new Request('http://localhost:3000/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
 
-  const nonExistentRes = await analyzePost(nonExistentReq);
-  const nonExistentData = await nonExistentRes.json();
+    const invalidAnalyzeRes = await analyzePost(invalidAnalyzeReq);
+    const invalidAnalyzeData = await invalidAnalyzeRes.json();
 
-  assert.ok(
-    nonExistentRes.status === 422 || nonExistentRes.status === 500 || nonExistentRes.status === 504,
-    `Status should be non-2xx failure code. Got: ${nonExistentRes.status}`
-  );
-  assert.ok(nonExistentData.requestId, 'Failure response must contain correlation requestId');
-  assert.strictEqual(nonExistentData.progress, 'failed', 'Failure response must mark progress as failed');
-  console.log(`✅ PASS: Handled failure state gracefully with correlation ID (${nonExistentData.requestId}).`);
+    assert.strictEqual(invalidAnalyzeRes.status, 400, 'Empty analyze POST must return 400 Bad Request');
+    assert.ok(invalidAnalyzeData.error, 'Response must contain error message');
+    assert.ok(invalidAnalyzeData.requestId, 'Response must include correlation requestId');
+    assert.ok(invalidAnalyzeData.requestId.startsWith('req_'), 'RequestId must be prefixed with req_');
+    console.log(`✅ PASS: Analyzer denies unauthenticated (401) & validates empty body (400, ${invalidAnalyzeData.requestId}).`);
+
+    // -------------------------------------------------------------------------
+    // [TEST 4] Analyzer API Route: Non-existent / slow repo handling (authorized founder)
+    // -------------------------------------------------------------------------
+    console.log('\n[TEST 4] Testing /api/analyze failure handling & non-2xx status code...');
+    const nonExistentReq = new Request('http://localhost:3000/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://github.com/invalid-org-name-0000000/non-existent-repo-9999999' }),
+    });
+
+    const nonExistentRes = await analyzePost(nonExistentReq);
+    const nonExistentData = await nonExistentRes.json();
+
+    assert.ok(
+      nonExistentRes.status === 422 || nonExistentRes.status === 500 || nonExistentRes.status === 504,
+      `Status should be non-2xx failure code. Got: ${nonExistentRes.status}`
+    );
+    assert.ok(nonExistentData.requestId, 'Failure response must contain correlation requestId');
+    assert.strictEqual(nonExistentData.progress, 'failed', 'Failure response must mark progress as failed');
+    console.log(`✅ PASS: Handled failure state gracefully with correlation ID (${nonExistentData.requestId}).`);
+  } finally {
+    mockSupabaseUser = null;
+    if (prevFounderIds === undefined) delete process.env.FOUNDER_TEST_USER_IDS;
+    else process.env.FOUNDER_TEST_USER_IDS = prevFounderIds;
+    (Module as unknown as { _load: (...args: unknown[]) => unknown })._load = originalLoad;
+  }
 
   console.log('\n' + '='.repeat(78));
   console.log('🎉 ALL CHECKOUT & TIMEOUT TESTS PASSED (4/4 ASSERTIONS)');

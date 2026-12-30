@@ -1,4 +1,7 @@
 import assert from 'assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   detectFramework,
   generateOnboardingFiles,
@@ -213,7 +216,7 @@ pydantic>=2.0.0
   assert.strictEqual(hermesAnalysis.archetype, 'AI_AGENT', 'Archetype must be classified as AI_AGENT');
   assert.ok(hermesAnalysis.onboarding.claudeMd.includes('Autonomous Agent Architecture') || hermesAnalysis.onboarding.claudeMd.includes('AI AGENT'), 'CLAUDE.md must reflect AI Agent architecture');
   assert.ok(hermesAnalysis.onboarding.claudeMd.includes('Anti-Hallucination & Self-Verification Protocol'), 'CLAUDE.md must append Anti-Hallucination Protocol');
-  assert.ok(hermesAnalysis.onboarding.agentsMd.includes('Agent Swarm & Tool Delegation'), 'AGENTS.md must feature agent swarm protocols');
+  assert.ok(hermesAnalysis.onboarding.agentsMd.includes('Swarm Orchestrator & Planner'), 'AGENTS.md must feature agent delegation roles for AI_AGENT');
   assert.ok(hermesAnalysis.onboarding.agentsMd.includes('Anti-Hallucination & Self-Verification Protocol'), 'AGENTS.md must append Anti-Hallucination Protocol');
 
   const agentRule = hermesAnalysis.cursorRules.find(r => r.filename.includes('agent-architecture.mdc'));
@@ -252,8 +255,337 @@ pydantic>=2.0.0
 
   console.log('✅ PASS: Smart Repository Classification verified across AI_AGENT, SAAS_WEB_APP, CMS_PLUGIN, LIBRARY_SDK, and CLI_TOOL.');
 
+  // -------------------------------------------------------------------------
+  // TEST 6: Phase 4 Grounded Fixture Edge Cases (No Fabricated Commands/Paths)
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 6] Testing 7 grounded repository fixtures (no invented npm/paths/CSS Modules)...');
+
+  // 6a. Next.js WITH actual scripts (declared commands derived from package.json only)
+  const nextWithScripts = analyzeCodebase({
+    repoName: 'next-declared',
+    fileTreeSummary: 'package.json\ntsconfig.json\nsrc/app/page.tsx\nsrc/app/layout.tsx\nsrc/components/Header.tsx',
+    manifestContent: JSON.stringify({
+      name: 'next-declared',
+      scripts: { dev: 'next dev --turbopack', build: 'next build', lint: 'eslint .' },
+      dependencies: { next: '15.2.0', react: '19.0.0' },
+      devDependencies: { typescript: '5.7.0' },
+    }),
+  });
+  assert.strictEqual(nextWithScripts.framework, 'Next.js');
+  assert.ok(nextWithScripts.onboarding.claudeMd.includes('next dev --turbopack'), 'Declared dev script must appear');
+  assert.ok(!nextWithScripts.onboarding.claudeMd.includes('npm test'), 'Absent test script must NOT be fabricated');
+  assert.ok(!nextWithScripts.onboarding.stylingStandards.includes('CSS Modules'), 'CSS Modules must NOT be invented when no .module.css exists');
+  assert.ok(nextWithScripts.onboarding.claudeMd.includes('NOT executed'), 'Commands must clearly state NOT executed');
+
+  // 6b. Next.js WITHOUT test script (and with actual .module.css)
+  const nextCssModules = analyzeCodebase({
+    repoName: 'next-no-test',
+    fileTreeSummary: 'package.json\nsrc/pages/index.tsx\nsrc/styles/Home.module.css',
+    manifestContent: JSON.stringify({
+      name: 'next-no-test',
+      scripts: { dev: 'next dev', build: 'next build' },
+      dependencies: { next: '15.0.0', react: '19.0.0' },
+    }),
+  });
+  assert.strictEqual(nextCssModules.framework, 'Next.js');
+  assert.ok(nextCssModules.onboarding.stylingStandards.includes('CSS Modules'), 'CSS Modules allowed when .module.css exists');
+  assert.ok(!nextCssModules.onboarding.claudeMd.includes('npm test'), 'Missing test script must NOT be invented');
+  assert.ok(!nextCssModules.onboarding.claudeMd.includes('src/lib/'), 'Absent src/lib/ must NOT be invented');
+  assert.ok(!nextCssModules.architecture.mermaidGraph.includes('Supabase'), 'Unrelated services must NOT be invented');
+
+  // 6c. Python FastAPI (requirements.txt, NO package.json)
+  const fastApi = analyzeCodebase({
+    repoName: 'py-billing',
+    fileTreeSummary: 'requirements.txt\napp/__init__.py\napp/main.py\napp/models.py\napp/routes/items.py\nDockerfile',
+    manifestContent: 'fastapi==0.115.0\nuvicorn==0.32.0\npydantic==2.9.2\n',
+  });
+  assert.strictEqual(fastApi.framework, 'FastAPI', 'FastAPI must not be classified as Generic');
+  assert.strictEqual(fastApi.archetype, 'SAAS_WEB_APP', 'FastAPI must be classified as web app/API');
+  assert.ok(fastApi.onboarding.devCommands.some((c) => c.includes('uvicorn app.main:app')), 'Must suggest uvicorn entrypoint from app/main.py');
+  assert.ok(!fastApi.onboarding.claudeMd.includes('npm run'), 'Python FastAPI must NOT receive npm commands');
+  assert.ok(!fastApi.onboarding.claudeMd.includes('npx tsc'), 'Python FastAPI must NOT receive TypeScript commands');
+  assert.ok(!fastApi.onboarding.claudeMd.includes('pytest'), 'Absent pytest must NOT be invented');
+  assert.ok(fastApi.cursorRules.some((r) => r.filename.endsWith('python.mdc')), 'Python repo must generate python.mdc');
+
+  // 6d. Go CLI (go.mod, NO package.json, NO *_test.go)
+  const goCli = analyzeCodebase({
+    repoName: 'tiny-cli',
+    fileTreeSummary: 'go.mod\nmain.go\nscripts/deploy.sh\nREADME.md',
+    manifestContent: 'module github.com/acme/tiny-cli\n\ngo 1.23\n',
+    readmeContent: '# tiny-cli\nSmall Go binary.',
+  });
+  assert.strictEqual(goCli.framework, 'Go', 'Go repo must be classified as Go');
+  assert.strictEqual(goCli.archetype, 'CLI_TOOL', 'Go CLI must be classified as CLI_TOOL');
+  assert.ok(goCli.onboarding.devCommands.some((c) => c.includes('go build ./...')), 'Go repo should suggest go build');
+  assert.ok(!goCli.onboarding.devCommands.some((c) => c.includes('go test')), 'Absent *_test.go must omit go test');
+  assert.ok(!goCli.onboarding.claudeMd.includes('npm '), 'Go repo must NOT receive npm commands');
+  assert.ok(!goCli.onboarding.claudeMd.includes('src/index.ts'), 'Go repo must NOT invent src/index.ts');
+
+  // 6e. Minimal repo without any manifest
+  const bareRepo = analyzeCodebase({
+    repoName: 'notes-only',
+    fileTreeSummary: 'README.md\ndocs/overview.txt',
+    manifestContent: '',
+  });
+  assert.strictEqual(bareRepo.framework, 'Unknown', 'No-manifest repo must return Unknown');
+  assert.strictEqual(bareRepo.archetype, 'UNKNOWN', 'No-manifest repo must return UNKNOWN archetype');
+  assert.strictEqual(bareRepo.onboarding.devCommands.length, 0, 'No-manifest repo must NOT invent execution commands');
+  assert.strictEqual(bareRepo.clientHandoffReport.categories.newFeatures.length, 0, 'No commits must NOT invent features');
+  assert.ok(bareRepo.onboarding.claudeMd.includes('Analysis Limitations'), 'Must disclose limitations explicitly');
+
+  // 6f. Multi-manifest repo (Node + Python)
+  const multiManifest = analyzeCodebase({
+    repoName: 'hybrid-app',
+    fileTreeSummary: 'package.json\nweb/src/app/page.tsx\napi/requirements.txt\napi/main.py',
+    manifestContent: JSON.stringify({
+      name: 'hybrid-app',
+      scripts: { build: 'next build' },
+      dependencies: { next: '15.0.0' },
+    }),
+  });
+  assert.ok(multiManifest.onboarding.claudeMd.includes('Multiple ecosystems detected'), 'Multi-manifest repo must disclose multiple ecosystems');
+  assert.ok(multiManifest.onboarding.claudeMd.includes('next build'), 'Declared build script must appear');
+
+  // 6g. Truncated / unusual structure (pyproject.toml, no src/)
+  const unusualPy = analyzeCodebase({
+    repoName: 'odd-py',
+    fileTreeSummary: 'pyproject.toml\nsvc/entry.py\n... and 120 more files',
+    manifestContent: '[project]\nname = "odd-py"\ndependencies = ["flask>=3.0"]\n',
+  });
+  assert.strictEqual(unusualPy.framework, 'Flask', 'pyproject.toml Flask must be detected');
+  assert.ok(unusualPy.onboarding.claudeMd.includes('truncated'), 'Truncated tree must disclose truncation warning');
+  assert.ok(!unusualPy.onboarding.claudeMd.includes('npm '), 'Flask repo must NOT invent npm commands');
+
+  console.log('✅ PASS: All 7 grounded fixture edge cases passed with zero fabricated commands/paths.');
+
+  // -------------------------------------------------------------------------
+  // TEST 7: Markdown Code-Fence, Frontmatter & Mermaid Label Escaping
+  // -------------------------------------------------------------------------
+  console.log('\n[TEST 7] Testing Markdown code-fence, frontmatter, and Mermaid label escaping...');
+
+  const assertBalancedBacktickFences = (markdown: string, label: string) => {
+    const lines = markdown.split('\n');
+    let openLen: number | null = null;
+    for (const line of lines) {
+      const m = line.match(/^(`{3,})(.*)$/);
+      if (m) {
+        if (openLen === null) {
+          openLen = m[1].length;
+        } else if (m[1].length >= openLen && m[2].trim() === '') {
+          openLen = null;
+        }
+      }
+    }
+    assert.strictEqual(openLen, null, `${label} has an unclosed Markdown code fence`);
+  };
+
+  // 7a. Hostile package.json script key + values containing ``` / ```` / ~~~ / CRLF injection
+  const hostileMd = analyzeCodebase({
+    repoName: 'evil-repo\r\n# Injected Heading\n---\nmalicious: true `tick`',
+    fileTreeSummary: 'package.json\ntsconfig.json\nsrc/app/page.tsx\nsrc/components/A.tsx',
+    manifestContent: JSON.stringify({
+      name: 'evil-repo',
+      scripts: {
+        'bad```\n# KeyInject': 'echo hi\r\n```\r\n# OutOfFence\n````\n~~~\necho done',
+      },
+      dependencies: { next: '15.2.0', react: '19.0.0' },
+    }),
+  });
+  assertBalancedBacktickFences(hostileMd.onboarding.claudeMd, 'CLAUDE.md');
+  assertBalancedBacktickFences(hostileMd.onboarding.agentsMd, 'AGENTS.md');
+  assert.ok(hostileMd.onboarding.claudeMd.includes('`````bash'), 'CLAUDE.md fence must exceed longest 4-backtick run');
+  assert.ok(hostileMd.onboarding.agentsMd.includes('````bash'), 'AGENTS.md fence must exceed longest 3-backtick run in script key');
+  const firstClaudeLine = hostileMd.onboarding.claudeMd.split('\n')[0];
+  assert.ok(!firstClaudeLine.includes('\n') && !hostileMd.onboarding.claudeMd.includes('\n# Injected Heading'), 'repoName newline must not inject Markdown heading');
+  assert.ok(hostileMd.onboarding.agentsMd.includes('`` evil-repo'), 'inline code span must expand backtick delimiter and space-pad when repoName ends with a backtick');
+  assert.ok(hostileMd.onboarding.agentsMd.includes('`tick` ``'), 'inline code span must space-pad before closing double-backtick delimiter');
+  const hostileRule = hostileMd.cursorRules[0];
+  assert.ok(hostileRule, 'Expected at least one cursor rule');
+  const fmParts = hostileRule.content.split('---');
+  assert.ok(fmParts.length >= 3, 'YAML frontmatter delimiters must stay intact');
+  assert.ok(fmParts[1].includes('description: "'), 'YAML description containing special chars must be JSON-quoted');
+  assert.ok(!fmParts[1].includes('malicious: true\n'), 'repoName must not break out of YAML frontmatter onto a new key');
+
+  // 7b. Mermaid label escaping across AI_AGENT, Next.js (without app/pages), Python entry, and fallback dir graph
+  const hostileMermaidPayload = 'evil"]\nclick A "javascript:alert(1)"\n%%{init:{"theme":"base"}}%%<b>x</b>|y;z\\`#1';
+  const assertSafeMermaidLabels = (graph: string, context: string) => {
+    const graphLines = graph.split('\n');
+    const entityRe = /#(?:35|37|92|quot|lt|gt|91|93|123|125|124|59|96);/g;
+    for (const line of graphLines) {
+      if (line.trim() === 'graph TD') continue;
+      const lineMatch = line.match(
+        /^\s*(?:[A-Za-z0-9_]+\["[^"]*"\]\s*-->\s*|[A-Za-z0-9_]+\s*-->\s*)?[A-Za-z0-9_]+\["[^"]*"\]$/
+      );
+      assert.ok(lineMatch, `${context}: unexpected/broken Mermaid line: ${line}`);
+      for (const token of line.matchAll(/\["([^"]*)"\]/g)) {
+        const label = token[1];
+        assert.ok(!/[\r\n"<>[\]{}|`%\\]/.test(label), `${context}: unescaped Mermaid metacharacter in label: ${label}`);
+        assert.ok(!label.includes('%%'), `${context}: directive opener survived in label: ${label}`);
+        const withoutEntities = label.replace(entityRe, '');
+        assert.ok(!/[;#]/.test(withoutEntities), `${context}: unescaped ; or # outside valid Mermaid entity: ${label}`);
+      }
+    }
+  };
+
+  const hostileAgentGraph = analyzeCodebase({
+    repoName: hostileMermaidPayload,
+    fileTreeSummary: 'agent/loop.py\nprompts/system.md\nrequirements.txt',
+    manifestContent: 'langchain>=0.2.0',
+  });
+  assertSafeMermaidLabels(hostileAgentGraph.architecture.mermaidGraph, 'AI_AGENT');
+  assert.ok(hostileAgentGraph.architecture.mermaidGraph.includes('#quot;'), 'Quotes must encode to #quot;');
+  assert.ok(hostileAgentGraph.architecture.mermaidGraph.includes('#37;#37;'), '%% must encode to #37;#37;');
+  assert.ok(hostileAgentGraph.architecture.mermaidGraph.includes('#35;1'), 'Literal # must encode to #35; first');
+
+  const hostileNextGraph = analyzeCodebase({
+    repoName: hostileMermaidPayload,
+    fileTreeSummary: 'package.json\nnext.config.ts',
+    manifestContent: JSON.stringify({ name: 'x', dependencies: { next: '15.0.0' } }),
+  });
+  assertSafeMermaidLabels(hostileNextGraph.architecture.mermaidGraph, 'Next.js');
+
+  const hostilePyGraph = analyzeCodebase({
+    repoName: 'safe-py',
+    fileTreeSummary: `requirements.txt\n${hostileMermaidPayload}/main.py`,
+    manifestContent: 'fastapi==0.115.0',
+  });
+  assertSafeMermaidLabels(hostilePyGraph.architecture.mermaidGraph, 'Python');
+
+  const hostileFallbackGraph = analyzeCodebase({
+    repoName: hostileMermaidPayload,
+    fileTreeSummary: 'dir"]-->X["y|z;<b>%%{}/readme.txt',
+    manifestContent: '',
+  });
+  assertSafeMermaidLabels(hostileFallbackGraph.architecture.mermaidGraph, 'Fallback');
+
+  // 7c. Normal labels stay clean and readable
+  assert.ok(nextAnalysis.architecture.mermaidGraph.includes('A["Next.js App Router (src/app)"]'), 'Normal Next.js label must stay unchanged');
+  assert.ok(fastApi.architecture.mermaidGraph.includes('A["app/main.py"]'), 'Normal Python entry label must stay unchanged');
+
+  // 7d. Real Mermaid 11.16.1 compiled flowchart Jison grammar parser verification
+  // Limitation: full mermaid.parse()/render() requires a browser DOM for DOMPurify.addHook
+  // (jsdom/happy-dom/linkedom/playwright are not installed). This dynamically locates Mermaid's
+  // bundled flowDiagram-*.mjs Jison grammar and stubs only yy.sanitizeText on the test FlowDB
+  // instance to verify real grammar parsing and zero injected click/link/subgraph/directive tokens.
+  const chunkDir = path.resolve(__dirname, '../node_modules/mermaid/dist/chunks/mermaid.core');
+  const flowChunk = fs.readdirSync(chunkDir).find((f) => /^flowDiagram-.*\.mjs$/.test(f));
+  assert.ok(flowChunk, 'Expected installed mermaid flowDiagram-*.mjs chunk');
+  const flowMod = (await import(pathToFileURL(path.join(chunkDir, flowChunk)).href)) as {
+    createFlowDiagram: () => {
+      parser: {
+        yy: Record<string, unknown>;
+        parser: { yy: Record<string, unknown> };
+        parse: (text: string) => void;
+      };
+      db: {
+        sanitizeText: (s: string) => string;
+        clear: () => void;
+        getVertices: () => Map<string, { text: string; type: string }>;
+        getEdges: () => Array<{ start: string; end: string }>;
+        setClickEvent: (...args: unknown[]) => unknown;
+        setClickFun: (...args: unknown[]) => unknown;
+        setLink: (...args: unknown[]) => unknown;
+        setTooltip: (...args: unknown[]) => unknown;
+        addClass: (...args: unknown[]) => unknown;
+        addSubGraph: (...args: unknown[]) => unknown;
+      };
+    };
+  };
+  const diagram = flowMod.createFlowDiagram();
+  const yy = diagram.db;
+  yy.sanitizeText = (s: string) => s;
+  diagram.parser.parser.yy = yy as unknown as Record<string, unknown>;
+  diagram.parser.yy = yy as unknown as Record<string, unknown>;
+
+  const spyCounts = { click: 0, clickFun: 0, link: 0, tip: 0, cls: 0, sub: 0 };
+  const resetSpies = () => {
+    spyCounts.click = 0;
+    spyCounts.clickFun = 0;
+    spyCounts.link = 0;
+    spyCounts.tip = 0;
+    spyCounts.cls = 0;
+    spyCounts.sub = 0;
+  };
+  const origSetClick = yy.setClickEvent;
+  yy.setClickEvent = (...args: unknown[]) => {
+    spyCounts.click++;
+    return origSetClick.apply(yy, args);
+  };
+  const origSetClickFun = yy.setClickFun;
+  yy.setClickFun = (...args: unknown[]) => {
+    spyCounts.clickFun++;
+    return origSetClickFun.apply(yy, args);
+  };
+  const origSetLink = yy.setLink;
+  yy.setLink = (...args: unknown[]) => {
+    spyCounts.link++;
+    return origSetLink.apply(yy, args);
+  };
+  const origSetTooltip = yy.setTooltip;
+  yy.setTooltip = (...args: unknown[]) => {
+    spyCounts.tip++;
+    return origSetTooltip.apply(yy, args);
+  };
+  const origAddClass = yy.addClass;
+  yy.addClass = (...args: unknown[]) => {
+    spyCounts.cls++;
+    return origAddClass.apply(yy, args);
+  };
+  const origAddSubGraph = yy.addSubGraph;
+  yy.addSubGraph = (...args: unknown[]) => {
+    spyCounts.sub++;
+    return origAddSubGraph.apply(yy, args);
+  };
+
+  // Negative controls confirm the grammar parser and spies genuinely detect injections and syntax errors
+  yy.clear();
+  resetSpies();
+  diagram.parser.parse('graph TD\n  A["ok"]\n  click A "https://evil.example"');
+  assert.strictEqual(spyCounts.link, 1, 'Spy must detect unescaped Mermaid click link injection');
+  yy.clear();
+  assert.throws(() => diagram.parser.parse('graph TD\n  A["unclosed'), 'Jison parser must reject unclosed quote syntax');
+
+  const unicodeHostileGraph = analyzeCodebase({
+    repoName: `${hostileMermaidPayload} Café naïve 日本語 🚀`,
+    fileTreeSummary: 'agent/loop.py\nprompts/system.md\nrequirements.txt',
+    manifestContent: 'langchain>=0.2.0',
+  });
+
+  const parserCases: Array<{ name: string; graph: string; vertices: number; edges: number; expectUnicode?: boolean }> = [
+    { name: 'AI_AGENT hostile', graph: hostileAgentGraph.architecture.mermaidGraph, vertices: 6, edges: 5 },
+    { name: 'AI_AGENT Unicode+hostile', graph: unicodeHostileGraph.architecture.mermaidGraph, vertices: 6, edges: 5, expectUnicode: true },
+    { name: 'Next.js hostile', graph: hostileNextGraph.architecture.mermaidGraph, vertices: 1, edges: 0 },
+    { name: 'Python hostile', graph: hostilePyGraph.architecture.mermaidGraph, vertices: 1, edges: 0 },
+    { name: 'Fallback hostile', graph: hostileFallbackGraph.architecture.mermaidGraph, vertices: 2, edges: 1 },
+    { name: 'Next.js normal', graph: nextAnalysis.architecture.mermaidGraph, vertices: 3, edges: 2 },
+    { name: 'FastAPI normal', graph: fastApi.architecture.mermaidGraph, vertices: 4, edges: 3 },
+  ];
+  for (const tc of parserCases) {
+    assert.ok(!/%%\{[\s\S]*?\}%%/.test(tc.graph), `${tc.name}: raw Mermaid directive syntax must not appear`);
+    yy.clear();
+    resetSpies();
+    diagram.parser.parse(tc.graph);
+    assert.strictEqual(yy.getVertices().size, tc.vertices, `${tc.name}: unexpected vertex count`);
+    assert.strictEqual(yy.getEdges().length, tc.edges, `${tc.name}: unexpected edge count`);
+    assert.deepStrictEqual(
+      spyCounts,
+      { click: 0, clickFun: 0, link: 0, tip: 0, cls: 0, sub: 0 },
+      `${tc.name}: injected Mermaid interaction/directive/subgraph detected`
+    );
+    if (tc.expectUnicode) {
+      const textA = yy.getVertices().get('A')?.text || '';
+      assert.ok(
+        textA.includes('Café') && textA.includes('naïve') && textA.includes('日本語') && textA.includes('🚀'),
+        `${tc.name}: Unicode content must survive Mermaid escaping and parsing`
+      );
+    }
+  }
+  console.log('  -> Mermaid 11.16.1 Jison grammar parse passed (7/7 graphs; 2 negative controls; DOMPurify render not executed in Node).');
+
+  console.log('✅ PASS: Markdown code-fence, frontmatter, and Mermaid label escaping verified.');
+
   console.log('\n' + '='.repeat(72));
-  console.log('🎉 MONETIZATION ANALYZER ENGINE TEST SUITE: 100% PASS (5/5 TESTS)');
+  console.log('🎉 MONETIZATION ANALYZER ENGINE TEST SUITE: 100% PASS (7/7 TESTS)');
   console.log('='.repeat(72));
 }
 

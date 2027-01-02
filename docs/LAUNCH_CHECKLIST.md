@@ -1,7 +1,7 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2027-01-02` *(Phase `C.2J-B.18` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.57)*
-**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `59e68f0199004fb3830d0a977d7e0b22c16c740d` (app tree identical to `6664e25`; `C.2J-B.18` prepares bootstrap migration + canonical `schema.sql` + docs only — **NOT applied**; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no live DB mutation, deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.19` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.58)*
+**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `fcbf2d0e4b2540df07c652de822a992539d9567f` (app tree identical to `6664e25`; `C.2J-B.19` updates docs only after read-only pre-apply review — **NOT applied**, **no migration files moved**; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no live DB mutation, deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
@@ -73,7 +73,7 @@ Live `RepoAI` (`ACTIVE_HEALTHY`, Postgres `17.6.1.147`) re-verified read-only vi
 - **`PREPARED — NOT APPLIED` (statically validated only; `psql`/`docker`/`supabase` CLIs absent locally):**
   - Apply **[`supabase/migrations/202701020001_initial_bootstrap_schema.sql`](../supabase/migrations/202701020001_initial_bootstrap_schema.sql)** via `supabase_mcp:apply_migration` **after explicit founder approval** (mirrored in [`supabase/schema.sql`](../supabase/schema.sql)).
   - Incorporates all `5` historical hardening migrations plus: widened `projects.audience_tone` CHECK (`5` values matching `src/app/api/projects/route.ts:14`), single owner-only `FOR ALL` policy on `projects`, explicit least-privilege grants on all `9` tables + `public_projects`, hardened `enforce_max_mcp_tokens_per_user()` (`SET search_path = ''`, per-user `pg_advisory_xact_lock`, `REVOKE EXECUTE` from `PUBLIC, anon, authenticated`), and portable `to_regprocedure`-guarded `REVOKE EXECUTE` on `public.rls_auto_enable()`.
-  - **Historical `5` files preserved untouched (do NOT falsely mark applied):** `202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`, `202612190001_harden_mcp_tokens_and_grants.sql`. *(Note: for any future fresh local `supabase db reset` CLI run, those `5` files sort before `202701020001` and would need archiving in a separate approved phase.)*
+  - **Historical `5` files preserved untouched (Strategy B recommended in `C.2J-B.19` §4.58):** `202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`, `202612190001_harden_mcp_tokens_and_grants.sql`. Do **not** falsely mark them applied. In a separate approved cleanup commit after apply, archive them to `supabase/archive/migrations/` (preserving Git history) and align the single bootstrap filename timestamp to the **exact version recorded by `supabase_mcp:apply_migration`** in `supabase_migrations.schema_migrations` so future `supabase migration list` / `db push` / `db reset` stay consistent.
 - **`PENDING LIVE` — Run the 4 core RLS + security-boundary verification queries immediately after applying:**
 
 ```sql

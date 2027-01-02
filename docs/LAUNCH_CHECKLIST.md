@@ -1,7 +1,7 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2027-01-02` *(Phase `C.2J-B.15` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.54)*
-**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `3b5b3480a93f13457361363e2f99cff33153e586` (atop `C.2J-B.13` `6664e25`, `C.2J-B.12` `78430ca`, `C.2J-B.10` `6163085`, & `7`-commit checkpoint `05ea5ba..849070c`; `C.2J-B.15` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.16` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.55)*
+**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `52902d17f0a6c14f3d48c4760958242c0c88d598` (app tree identical to `6664e25`; `C.2J-B.16` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
@@ -18,8 +18,8 @@
 > **Live Web Deployment Status (`https://repopulse-ai.singhnaveen360.workers.dev`, freshly re-verified `2027-01-02T10:10:55Z` in `C.2J-B.14`, Cloudflare deployment `a6c5d868` / `2026-10-23` v`#56`):**
 > - Bare `GET /api/projects` returned `401`, **but spoofed `x-test-user-id` / `x-mock-user-id` headers returned `HTTP 200`** *(active live auth bypass on the `2026-10-23` build; fixed in committed source & stripped from built `middleware/handler.mjs`, **not yet deployed**; response body unread)*.
 > - `GET /api/analyze` returned `HTTP 400` (pre-`C.2I-B`); `/privacy` and `/terms` returned **`HTTP 404`**; `/opengraph-image` returned **`HTTP 500`**; `Content-Security-Policy` was **absent**; `/api/mcp` returned `HTTP 200` `text/html` (`32,202` B); `/api/keepalive` returned `200` (`durationMs: 639`).
-> - **`keep-supabase-alive.yml` is `disabled_inactivity` (last run `2026-12-23T20:58:21Z`).**
-> - **Deployment NOT executed in `C.2J-B.14`.** Never claim production readiness or successful live founder testing without direct evidence.
+> - **`keep-supabase-alive.yml` is `disabled_inactivity` (last run `2026-12-23T20:58:21Z`), AND `gh api` shows `0` repo Actions secrets, `0` variables, and `0` environments (`2027-01-02T11:01Z`) — do NOT re-enable until `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `APP_URL` are restored.**
+> - **Deployment NOT executed in `C.2J-B.16`.** Never claim production readiness or successful live founder testing without direct evidence.
 
 ---
 

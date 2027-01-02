@@ -1,6 +1,8 @@
 -- ==============================================================================
 -- GitContextGen / DriftGuard - Production PostgreSQL Schema & Security Policies
 -- Compatible with Supabase PostgreSQL & Auth (Row Level Security enabled)
+-- Canonical mirror of: supabase/migrations/202701020001_initial_bootstrap_schema.sql
+-- Historical incremental migrations (202612120001–202612190001) remain untouched.
 -- ==============================================================================
 
 -- 1. Projects Workspace Table
@@ -13,10 +15,18 @@ CREATE TABLE IF NOT EXISTS public.projects (
   status TEXT DEFAULT 'completed' CHECK (status IN ('analyzing', 'completed', 'failed')),
   analysis_results JSONB,
   branding_color TEXT DEFAULT '#6366f1',
-  audience_tone TEXT DEFAULT 'technical' CHECK (audience_tone IN ('technical', 'marketing')),
+  audience_tone TEXT DEFAULT 'technical'
+    CONSTRAINT projects_audience_tone_check
+    CHECK (audience_tone IN ('technical', 'executive', 'client', 'developer', 'marketing')),
   webhook_secret TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.projects
+  DROP CONSTRAINT IF EXISTS projects_audience_tone_check;
+ALTER TABLE public.projects
+  ADD CONSTRAINT projects_audience_tone_check
+  CHECK (audience_tone IN ('technical', 'executive', 'client', 'developer', 'marketing'));
 
 -- 2. Documentation Assets Table (Context Specs & Architecture Diagrams)
 CREATE TABLE IF NOT EXISTS public.doc_assets (
@@ -68,7 +78,9 @@ ALTER TABLE public.subscribers ENABLE ROW LEVEL SECURITY;
 -- ------------------------------------------------------------------------------
 -- Projects Policies
 -- ------------------------------------------------------------------------------
--- Project Owners have full access to their own projects
+-- Project Owners have full access to their own projects (single FOR ALL policy; drops redundant duplicate SELECT)
+DROP POLICY IF EXISTS "Public can view project basic metadata" ON public.projects;
+DROP POLICY IF EXISTS "Owners can view full project details" ON public.projects;
 DROP POLICY IF EXISTS "Users can manage their own projects" ON public.projects;
 CREATE POLICY "Users can manage their own projects"
   ON public.projects
@@ -77,14 +89,6 @@ CREATE POLICY "Users can manage their own projects"
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
--- Restrict direct table SELECT to project owners only; prevent anon harvesting of webhook_secret & user_id
-DROP POLICY IF EXISTS "Owners can view full project details" ON public.projects;
-CREATE POLICY "Owners can view full project details"
-  ON public.projects
-  FOR SELECT
-  TO authenticated
-  USING (auth.uid() = user_id);
-
 -- Security-invoker view exposing only safe non-secret columns under caller's projects RLS
 DROP VIEW IF EXISTS public.public_projects;
 CREATE VIEW public.public_projects
@@ -92,8 +96,8 @@ CREATE VIEW public.public_projects
   SELECT id, repo_name, repo_url, slug, status, branding_color, audience_tone, created_at
   FROM public.projects;
 
-REVOKE ALL ON public.public_projects FROM anon, PUBLIC;
-GRANT SELECT ON public.public_projects TO authenticated;
+REVOKE ALL ON public.public_projects FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.public_projects TO authenticated, service_role;
 
 -- ------------------------------------------------------------------------------
 -- Doc Assets Policies
@@ -320,20 +324,55 @@ CREATE POLICY "Users can delete their own MCP tokens"
   ON public.user_mcp_tokens FOR DELETE TO authenticated
   USING (auth.uid() = user_id);
 
-REVOKE ALL ON public.user_mcp_tokens FROM anon, PUBLIC;
-REVOKE SELECT, UPDATE ON public.user_mcp_tokens FROM authenticated;
+-- Explicit least-privilege grants (never rely on implicit Supabase default privileges)
+REVOKE ALL ON TABLE
+  public.projects,
+  public.doc_assets,
+  public.releases,
+  public.subscribers,
+  public.user_subscriptions,
+  public.dfy_onboardings,
+  public.cache_store,
+  public.project_memories,
+  public.user_mcp_tokens
+FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.projects TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.doc_assets TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.releases TO authenticated;
+GRANT SELECT ON TABLE public.subscribers TO authenticated;
+GRANT SELECT ON TABLE public.user_subscriptions TO authenticated;
+GRANT SELECT ON TABLE public.dfy_onboardings TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.project_memories TO authenticated;
+GRANT INSERT, DELETE ON TABLE public.user_mcp_tokens TO authenticated;
 GRANT SELECT (id, user_id, label, token_prefix, last_used_at, created_at)
-  ON public.user_mcp_tokens TO authenticated;
+  ON TABLE public.user_mcp_tokens TO authenticated;
+
+GRANT ALL ON TABLE
+  public.projects,
+  public.doc_assets,
+  public.releases,
+  public.subscribers,
+  public.user_subscriptions,
+  public.dfy_onboardings,
+  public.cache_store,
+  public.project_memories,
+  public.user_mcp_tokens
+TO service_role;
 
 CREATE OR REPLACE FUNCTION public.enforce_max_mcp_tokens_per_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   existing_count INTEGER;
 BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(NEW.user_id::pg_catalog.text, 0::bigint)
+  );
+
   SELECT COUNT(*) INTO existing_count
   FROM public.user_mcp_tokens
   WHERE user_id = NEW.user_id;
@@ -346,8 +385,20 @@ BEGIN
 END;
 $$;
 
+REVOKE EXECUTE ON FUNCTION public.enforce_max_mcp_tokens_per_user()
+  FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS trg_enforce_max_mcp_tokens ON public.user_mcp_tokens;
 CREATE TRIGGER trg_enforce_max_mcp_tokens
   BEFORE INSERT ON public.user_mcp_tokens
   FOR EACH ROW
   EXECUTE FUNCTION public.enforce_max_mcp_tokens_per_user();
+
+-- Revoke direct RPC EXECUTE on Supabase's built-in event-trigger function (portable guard)
+DO $$
+BEGIN
+  IF pg_catalog.to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM PUBLIC, anon, authenticated';
+  END IF;
+END;
+$$;

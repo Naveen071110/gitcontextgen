@@ -1,7 +1,7 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2027-01-02` *(Phase `C.2J-B.17` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.56)*
-**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `8cc8b89e873e6328fea8bc046187b18346d13021` (app tree identical to `6664e25`; `C.2J-B.17` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no DB mutation, deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.18` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.57)*
+**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `59e68f0199004fb3830d0a977d7e0b22c16c740d` (app tree identical to `6664e25`; `C.2J-B.18` prepares bootstrap migration + canonical `schema.sql` + docs only — **NOT applied**; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no live DB mutation, deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
@@ -33,7 +33,7 @@ Goal: Verify the web app end-to-end with the founder's existing GitHub account o
 | **0.2** | Scoped Tier 2 waiver: [src/lib/actions.ts](../src/lib/actions.ts) (`+3/-3` provider-neutral `CLAUDE.md` phrases; dead `L256` guard untouched) + Tier 4 [src/components/HeroSection.tsx](../src/components/HeroSection.tsx) & [src/components/RepoWorkspaceView.tsx](../src/components/RepoWorkspaceView.tsx) (honest static sample, `403` rate-limit fix, neutral guest banner routing static sample to `/auth/login?next=/`, `UNKNOWN` archetype badge) + Tier 2 `engine.ts` / `csvExporter.ts` / `excelExporter.ts` / `types.ts` hardening (`C.2J-B.7` §4.46). Committed in `d806518` / `6116487` / `867c518`. | **`COMMITTED & PUSHED (C.2J-B–B.9)`** |
 | **0.3** | Automated local checks (`tsc 0`, `npm run lint 0/359`, `npm test 13/13`, `12/12` standalone `EXIT=0`, `validate-rules 0`, `git diff --check 0`, `0` real secrets) + TypeSafe warnings (`C.2J-B.3` Stage C `3.08/4` `live_deepseek_api_unverified`; `C.2J-B.7` Stage B `3.39/4` / Stage C `blocking: 0.12`; `C.2J-B.7.1` Stage B `3.66/4` `pass_with_warnings` — NONE are clean `pass` verdicts). Browser-DOM Mermaid (`DOMPurify`) & live DeepSeek API remain untested. | **`COMPLETE WITH WARNINGS (LOCAL/MOCKED ONLY)`** |
 | **0.4** | Founder rotates **`RESEND_API_KEY`** (accidentally echoed in `C.2J-B.12` local scan) and sets `FOUNDER_TEST_USER_IDS`, `SUPABASE_SERVICE_ROLE_KEY`, and `GITHUB_TOKEN` via `npx wrangler secret put` (`ALLOW_TEST_HEADERS` verified **absent**; `DEEPSEEK_API_KEY` name present / validity unverified; Upstash Redis & Turnstile absent; `GEMINI_API_KEY` unused legacy). | **`BLOCKED — ABSENT / ROTATION REQUIRED`** |
-| **0.5** | Founder verifies Supabase migrations (`202612120001`–`202612190001`), RLS queries (Part A §3), GitHub OAuth `workers.dev/auth/callback` URL (Part A §5), and re-enables `keep-supabase-alive.yml` (`disabled_inactivity`). | **`UNVERIFIED LIVE / KEEP-ALIVE DISABLED`** |
+| **0.5** | Founder approves applying [`supabase/migrations/202701020001_initial_bootstrap_schema.sql`](../supabase/migrations/202701020001_initial_bootstrap_schema.sql) (statically validated only — **NOT applied**; Part A §3), runs RLS & function-hardening verification queries immediately after, verifies GitHub OAuth `workers.dev/auth/callback` URL (Part A §5), restores GH Actions secrets/vars (`0` currently), and re-enables `keep-supabase-alive.yml` (`disabled_inactivity`). | **`BOOTSTRAP PREPARED (NOT APPLIED) / KEEP-ALIVE DISABLED`** |
 | **0.6** | Isolated clean build via `node scripts/build-clean-worker.mjs --ref HEAD` (`git -c core.autocrlf=false archive` + `npm ci` `shell: false` + allowlisted env + `build-provenance.json` manifest — **NEVER deploy tainted repo `.open-next/`**). `C.2J-B.14` verified end-to-end `BUILD_ID=iXKG_eEVCnWhU54PeWZWi` (`EXIT=0`, `1,506` files, `0` secret/regex/public-path hits, `manifestSha256` `77802cf8…0759`, `1` positive + `6` negative provenance tests passed). Re-run/deploy only once Steps `0.4–0.5` pass. | **`HARDENED CLEAN BUILD & PROVENANCE VERIFIED (`C.2J-B.14`) — DEPLOY BLOCKED BY 0.4–0.5`** |
 | **0.7** | Execute live desktop + mobile (`390×844`) smoke test: bare/spoofed `/api/projects` `401`, `GET /api/analyze` `405` / `POST` `401`, `/privacy`/`/terms`/`/opengraph-image` `200`, CSP present, `/api/mcp` JSON, payment routes `503`, founder GitHub OAuth login, 1 live public-repo AI analysis (`engine: 'deepseek'`, zero provider leak in `CLAUDE.md`), non-founder denial, save/reload/delete project. | **`NOT EXECUTED`** |
 
@@ -52,7 +52,7 @@ Goal: Verify the web app end-to-end with the founder's existing GitHub account o
 | Root `engines.node` metadata | **`ALIGNED (local)`** | Committed in `e251f0e`: root `package.json` & `package-lock.json` declare `>=22.13.0` (local `v22.13.1`, CI `node-version: 22`). *Package metadata only — does **not** change Cloudflare `workerd` runtime.* |
 | TypeSafe runtime & secret hygiene | **`PASS (local)`** | `0` real secrets or founder UUIDs in staged-content scan (`C.2J-B.9`) or doc diff scan (`C.2J-B.10`). TypeSafe remains dev-time audit only (`scratch/.env.typesafe`, never inspected/printed/modified). |
 | `AGENTS.md` governance & checkpoint | **`COMPLETE AND PUSHED (C.2J-B.9)`** | All `4` approved Tier 2 cumulative diffs (`types.ts` `D3847132…940C`, `engine.ts` `574991E5…7A73`, `csvExporter.ts` `0ECDB39D…BFBF`, `excelExporter.ts` `9E6913A4…9AED`), resolved tracked Next.js `16.5.3`-managed `AGENTS.md` (`A88EE6FF…CC75`), and `scripts/verify-mcp-stdio-11tools.mjs` (`88d0f8a`) were committed across `7` commits (`e251f0e` → `849070c`, `74` files, `0` gaps/overlaps) and pushed to `origin/fix/prelaunch-security` (`849070c0077ad56e2a837cc1d37c8368b7c403c9`). **Excluded & preserved (`28` paths):** `27` unignored `.wrangler/` runtime files + `scripts/build-binaries.mjs`. All `4` Tier 2 files remain re-protected for any future edit. |
-| Schema, CI & frozen-file backlog | **`OPEN`** | `supabase/schema.sql:15` (`audience_tone IN ('technical', 'marketing')`) mismatches `src/app/api/projects/route.ts:14`; `.github/workflows/ci-cd.yml:84` runs `npm run lint \|\| true` with stale `MockStore` warning (`line 69`); `.cursor/rules/project-rules.mdc` remains stale/conflicting & untouched (`Next.js 16.2.12`); `.wrangler/` remains unignored in `.gitignore`; frozen `src/lib/db.ts` retains `.select('*')`, `crypto.randomUUID().slice(0, 12)` `webhook_secret`, and 0-row delete/revoke returning `true`; frozen handlers (`webhooks/dodo/route.ts`, `webhook/github/route.ts`, `mcp-server/src/index.ts`, `github.ts`) require explicit Tier 1 waivers before enabling deferred features; `.env.example` omits `PAYMENTS_ENABLED`, `CHANGELOG_ENABLED`, `NEXT_PUBLIC_SUPPORT_EMAIL`, and `EMAIL_FROM`. |
+| Schema, CI & frozen-file backlog | **`OPEN (SCHEMA FIXED IN PREPARED BOOTSTRAP)`** | `projects.audience_tone` CHECK widened to `5` values in `202701020001_initial_bootstrap_schema.sql` & `supabase/schema.sql` (matches `api/projects/route.ts:14`; **NOT applied live** yet; TS unions in `types.ts:11`, `actions.ts:1834`, `readiness.ts:18` still `'technical' | 'marketing'`); `.github/workflows/ci-cd.yml:84` runs `npm run lint \|\| true` with stale `MockStore` warning (`line 69`); `.cursor/rules/project-rules.mdc` remains stale/conflicting & untouched (`Next.js 16.2.12`); `.wrangler/` remains unignored in `.gitignore`; frozen `src/lib/db.ts` retains `.select('*')`, `crypto.randomUUID().slice(0, 12)` `webhook_secret`, and 0-row delete/revoke returning `true`; frozen handlers (`webhooks/dodo/route.ts`, `webhook/github/route.ts`, `mcp-server/src/index.ts`, `github.ts`) require explicit Tier 1 waivers before enabling deferred features; `.env.example` omits `PAYMENTS_ENABLED`, `CHANGELOG_ENABLED`, `NEXT_PUBLIC_SUPPORT_EMAIL`, and `EMAIL_FROM`. |
 
 ## 2. Root Dependency Audit and Accepted Residual Risks
 
@@ -66,17 +66,15 @@ Audits freshly re-verified locally in Phase `0A` (`2026-12-30`; root `npm audit`
 - **`PENDING FOUNDER SIGN-OFF` — Root production (`5` findings):** `exceljs@4.4.0` (`high`, via `unzipper` + nested `uuid`), `unzipper@0.10.14` (`GHSA-2756-j7rr-9464`, `high`, CVSS `8.1`; current export uses `writeBuffer()` + `JSZip`), nested `node_modules/exceljs/node_modules/uuid@8.3.2` (`GHSA-w5hq-g745-h8pq`, `mod`, CVSS `7.5`; `cf-rule-ext-xform.js` calls zero-arg `uuidv4()` only; root `uuid` is `14.0.1`), `katex@0.16.47` (`GHSA-238p-pmpm-9mq7`, `low`; `engine.ts` emits `0` `$$` blocks, Mermaid enforces `securityLevel: 'strict'` & `throwOnError: true`), and `mermaid@11.16.1` (`low`, solely via `katex`). Reassess if XLSX import is ever added.
 - **`OPEN` — Root non-production (`6` findings):** OpenNext/Terser build chain (`4` `mod`: `terser` `GHSA-6jpm-p5cq-9q44`, CVSS `5.3`; suggested fix downgrades `@opennextjs/cloudflare` to `0.2.1` — breaking, do not apply), test-only `xlsx@0.18.5` (`1` `high`: `GHSA-4r6h-8v6p-xvw6` / `GHSA-5pgg-2g8v-p4x9`; no npm patch; actively used in `tests/export-utility.test.ts` on local buffers only), plus **`minimatch` (`GHSA-p9q2-3w37-w9wr`, `mod`, dev-only, `fix=true`)** identified in `C.2J-B.11`.
 
-## 3. Supabase Migrations and RLS Verification — `CONFIRMED EMPTY LIVE (C.2J-B.17, 2027-01-02T11:05Z)`
+## 3. Supabase Migrations and RLS Verification — `BOOTSTRAP PREPARED, NOT APPLIED (C.2J-B.18, 2027-01-02T11:08Z)`
 
-Live `RepoAI` (`ACTIVE_HEALTHY`, Postgres `17.6.1.147`) inspected read-only via `supabase_mcp`: **`list_tables("public") = []`** and **`list_migrations = []`**. None of the base or hardening tables exist yet — running the `5` incremental migrations alone would fail. Apply consolidated [`supabase/schema.sql`](../supabase/schema.sql) first (after founder approval), then run the 4 RLS verification queries below.
+Live `RepoAI` (`ACTIVE_HEALTHY`, Postgres `17.6.1.147`) re-verified read-only via `supabase_mcp`: **`list_tables("public") = []`** and **`list_migrations = []`**. None of the base or hardening tables exist yet — running the `5` historical `2026121*.sql` files alone would fail.
 
-- **`PENDING LIVE` — Execute in order in Supabase Dashboard → SQL Editor:**
-  1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) — locks `cache_store`, removes `WITH CHECK (true)` on `subscribers`, enables RLS on 7 tables, creates `security_invoker` `public_projects`.
-  2. [`supabase/migrations/202612130001_project_memories.sql`](../supabase/migrations/202612130001_project_memories.sql) — creates `public.project_memories` with owner-only RLS.
-  3. [`supabase/migrations/202612130002_user_mcp_tokens.sql`](../supabase/migrations/202612130002_user_mcp_tokens.sql) — creates `public.user_mcp_tokens` with owner-only RLS.
-  4. [`supabase/migrations/202612160001_secure_public_projects_view.sql`](../supabase/migrations/202612160001_secure_public_projects_view.sql) — rebuilds `public.public_projects` with `security_invoker = true` and revokes `anon`/`PUBLIC`.
-  5. [`supabase/migrations/202612190001_harden_mcp_tokens_and_grants.sql`](../supabase/migrations/202612190001_harden_mcp_tokens_and_grants.sql) — revokes `anon`/`PUBLIC` grants on private tables, hides `token_hash` from client `SELECT`, removes `UPDATE` policy, adds DB-level 5-token trigger, adds lowercase unique index on `subscribers`.
-- **`PENDING LIVE` — Run the 4 RLS verification queries immediately after applying:**
+- **`PREPARED — NOT APPLIED` (statically validated only; `psql`/`docker`/`supabase` CLIs absent locally):**
+  - Apply **[`supabase/migrations/202701020001_initial_bootstrap_schema.sql`](../supabase/migrations/202701020001_initial_bootstrap_schema.sql)** via `supabase_mcp:apply_migration` **after explicit founder approval** (mirrored in [`supabase/schema.sql`](../supabase/schema.sql)).
+  - Incorporates all `5` historical hardening migrations plus: widened `projects.audience_tone` CHECK (`5` values matching `src/app/api/projects/route.ts:14`), single owner-only `FOR ALL` policy on `projects`, explicit least-privilege grants on all `9` tables + `public_projects`, hardened `enforce_max_mcp_tokens_per_user()` (`SET search_path = ''`, per-user `pg_advisory_xact_lock`, `REVOKE EXECUTE` from `PUBLIC, anon, authenticated`), and portable `to_regprocedure`-guarded `REVOKE EXECUTE` on `public.rls_auto_enable()`.
+  - **Historical `5` files preserved untouched (do NOT falsely mark applied):** `202612120001_lock_cache_store.sql`, `202612130001_project_memories.sql`, `202612130002_user_mcp_tokens.sql`, `202612160001_secure_public_projects_view.sql`, `202612190001_harden_mcp_tokens_and_grants.sql`. *(Note: for any future fresh local `supabase db reset` CLI run, those `5` files sort before `202701020001` and would need archiving in a separate approved phase.)*
+- **`PENDING LIVE` — Run the 4 core RLS + security-boundary verification queries immediately after applying:**
 
 ```sql
 -- 1. Confirm RLS is enabled (rowsecurity = true) on every public table
@@ -99,6 +97,22 @@ ORDER BY table_name, grantee, privilege_type;
 SELECT c.relname, c.reloptions
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relname = 'public_projects';
+
+-- 5. Confirm user_mcp_tokens column grants hide token_hash from anon & authenticated
+SELECT grantee, column_name, privilege_type
+FROM information_schema.role_column_grants
+WHERE table_schema = 'public' AND table_name = 'user_mcp_tokens'
+  AND grantee IN ('anon', 'authenticated')
+ORDER BY grantee, privilege_type, column_name;
+
+-- 6. Confirm SECURITY DEFINER functions revoke EXECUTE from anon/authenticated
+SELECT p.proname, p.prosecdef, p.proconfig,
+       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public'
+  AND p.proname IN ('rls_auto_enable', 'enforce_max_mcp_tokens_per_user')
+ORDER BY p.proname;
 ```
 
 ## 4. Cloudflare Secrets and Runtime Bindings — `UNVERIFIED LIVE`

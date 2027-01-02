@@ -1,0 +1,90 @@
+name: Temporary B.22 PostgreSQL 17 Bootstrap Validation
+
+# TEMPORARY WORKFLOW — Phase C.2J-B.22 isolated bootstrap runtime validation only.
+# Uses NO production secrets, NO repository variables, NO Supabase/Cloudflare
+# credentials, and NO deploy/release permissions. Remove immediately after run.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temp-b22-pg17-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-bootstrap-pg17:
+    name: Validate Bootstrap SQL on Ephemeral PG 17.6
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.ref == 'refs/heads/fix/prelaunch-security'
+    permissions:
+      contents: read
+
+    services:
+      postgres:
+        image: postgres:17.6@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929
+        env:
+          POSTGRES_DB: gcg_b22_test
+          POSTGRES_USER: postgres
+          # Ephemeral loopback-only single-runner container; avoids static credentials in YAML/logs.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gcg_b22_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Enforce target branch guard
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF:-}" != "refs/heads/fix/prelaunch-security" ]; then
+            echo "Refusing to run on unexpected ref: ${GITHUB_REF:-unset}"
+            exit 1
+          fi
+
+      - name: Checkout repository (no persisted credentials)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Install hash-pinned psycopg2-binary
+        run: |
+          set -euo pipefail
+          printf 'psycopg2-binary==2.9.13 --hash=sha256:e3861eba31f8ea8663fd876166b032fd89179e42aa63764d6feb281f13f9eb60\n' > /tmp/b22-requirements.txt
+          python3 -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/b22-requirements.txt
+          rm -f /tmp/b22-requirements.txt
+
+      - name: Run validation harness negative self-test
+        run: |
+          set -euo pipefail
+          python3 scripts/temp-b22-pg17-validate.py --self-test
+
+      - name: Execute isolated PostgreSQL 17 bootstrap validation
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          B22_OUT_JSON: b22-pg17-results.json
+        run: |
+          set -euo pipefail
+          python3 scripts/temp-b22-pg17-validate.py
+
+      - name: Upload non-secret test summary JSON
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: b22-pg17-validation-results
+          path: b22-pg17-results.json
+          retention-days: 7
+          if-no-files-found: warn

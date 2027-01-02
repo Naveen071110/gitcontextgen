@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -571,7 +572,11 @@ def main() -> int:
     )
     acls = cur.fetchall()
     results["grants"]["relacl"] = [{"object": r[0], "acl": r[1]} for r in acls]
-    public_grant = any(r[1] and any(tok in r[1] for tok in ("=r/", "=a/", "=w/", "=d/", "=arwd")) for r in acls)
+    # In PostgreSQL aclitem[], PUBLIC grants have an empty grantee immediately after '{' or ','
+    public_grant = any(
+        r[1] and (re.search(r"(?:^|[{,])=", r[1]) is not None or re.search(r"(?:^|[{,])anon=", r[1]) is not None)
+        for r in acls
+    )
     rec("no_public_role_table_grants", not public_grant, acls)
 
     cur.execute(

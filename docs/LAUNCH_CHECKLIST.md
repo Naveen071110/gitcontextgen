@@ -1,7 +1,7 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2027-01-02` *(Phase `C.2J-B.14` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.53)*
-**Branch / Baseline HEAD:** `origin/fix/prelaunch-security` @ `6664e25bd5567b68d18a1a078ad3fb5145f6443f` (atop `C.2J-B.12` `78430ca`, `C.2J-B.10` `6163085`, & `7`-commit checkpoint `05ea5ba..849070c`; `C.2J-B.14` commits upgraded `scripts/build-clean-worker.mjs` + 4 governance/release docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.15` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.54)*
+**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `3b5b3480a93f13457361363e2f99cff33153e586` (atop `C.2J-B.13` `6664e25`, `C.2J-B.12` `78430ca`, `C.2J-B.10` `6163085`, & `7`-commit checkpoint `05ea5ba..849070c`; `C.2J-B.15` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
@@ -48,7 +48,7 @@ Goal: Verify the web app end-to-end with the founder's existing GitHub account o
 | Local static typecheck | **`PASS (local)`** | `npx tsc --noEmit` exited `0` (`0` errors; verified `C.2J-B.9`, `2026-12-30`). |
 | Local lint baseline | **`PASS WITH WARNINGS (local)`** | `npm run lint` exited `0` (`0` errors, **`359` warnings**; verified `C.2J-B.9`, `2026-12-30`). |
 | Local automated root & standalone tests | **`PASS WITH WARNINGS (local — 13/13 static + 12/12 standalone)`** | `npm test` exited `0` (**`13/13` static suites** incl. `analyzer-engine 7/7` w/ Mermaid `11.16.1` Jison grammar parse & `export-utility 9/9` w/ all-5-tab `32,767`-char Excel checks). All **`12/12` standalone suites** exited `0` (`STANDALONE_FAILURES=0`; verified `C.2J-B.9`). **Warning:** `12` standalone test files are still **NOT** integrated into `tests/run-all.ts`, and browser-DOM Mermaid rendering (`DOMPurify`) is untested in Node. |
-| Founder-only AI enforcement | **`PASS (local source) / SECRET UNSET`** | Committed in `d806518` (`src/lib/env.ts`, `src/app/api/analyze/route.ts`, `src/lib/actions.ts`, `src/lib/services/deepseekService.ts`, `src/lib/ai-engine.ts`). `FOUNDER_TEST_USER_IDS` Wrangler secret is **not configured** and `ALLOW_TEST_HEADERS` is **not confirmed unset** in Cloudflare yet. |
+| Founder-only AI enforcement | **`PASS (local source) / SECRET UNSET`** | Committed in `d806518` (`src/lib/env.ts`, `src/app/api/analyze/route.ts`, `src/lib/actions.ts`, `src/lib/services/deepseekService.ts`, `src/lib/ai-engine.ts`). `FOUNDER_TEST_USER_IDS` Wrangler secret is **not configured** (`VERIFIED ABSENT`, `2027-01-02T10:45Z`). `ALLOW_TEST_HEADERS` is **`VERIFIED ABSENT`** (`2027-01-02T10:45Z`). |
 | Root `engines.node` metadata | **`ALIGNED (local)`** | Committed in `e251f0e`: root `package.json` & `package-lock.json` declare `>=22.13.0` (local `v22.13.1`, CI `node-version: 22`). *Package metadata only — does **not** change Cloudflare `workerd` runtime.* |
 | TypeSafe runtime & secret hygiene | **`PASS (local)`** | `0` real secrets or founder UUIDs in staged-content scan (`C.2J-B.9`) or doc diff scan (`C.2J-B.10`). TypeSafe remains dev-time audit only (`scratch/.env.typesafe`, never inspected/printed/modified). |
 | `AGENTS.md` governance & checkpoint | **`COMPLETE AND PUSHED (C.2J-B.9)`** | All `4` approved Tier 2 cumulative diffs (`types.ts` `D3847132…940C`, `engine.ts` `574991E5…7A73`, `csvExporter.ts` `0ECDB39D…BFBF`, `excelExporter.ts` `9E6913A4…9AED`), resolved tracked Next.js `16.5.3`-managed `AGENTS.md` (`A88EE6FF…CC75`), and `scripts/verify-mcp-stdio-11tools.mjs` (`88d0f8a`) were committed across `7` commits (`e251f0e` → `849070c`, `74` files, `0` gaps/overlaps) and pushed to `origin/fix/prelaunch-security` (`849070c0077ad56e2a837cc1d37c8368b7c403c9`). **Excluded & preserved (`28` paths):** `27` unignored `.wrangler/` runtime files + `scripts/build-binaries.mjs`. All `4` Tier 2 files remain re-protected for any future edit. |
@@ -106,7 +106,7 @@ WHERE n.nspname = 'public' AND c.relname = 'public_projects';
 > **CRITICAL (`NEXT_PUBLIC_*` Build-Time Baking):** `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and optional `NEXT_PUBLIC_SUPPORT_EMAIL` must be set in the build environment **before** running `opennextjs-cloudflare build`.
 
 - **`UNVERIFIED LIVE` — Runtime secrets via `wrangler secret put <NAME>` (never store values in Git or `.env.production`):**
-  - Required: `FOUNDER_TEST_USER_IDS` (**not configured** — live AI returns `403` fail-closed until set), `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_TOKEN`, `DEEPSEEK_API_KEY` *(live stale `/api/health` reported `supabase`, `resend`, and `aiEngine` bound on `2026-12-28`, but `SUPABASE_SERVICE_ROLE_KEY` and `GITHUB_TOKEN` remain **UNVERIFIED**)*.
+  - Required / strongly recommended: `FOUNDER_TEST_USER_IDS` (**`ABSENT`** — mandatory; live AI fails closed `403`/local until set), `SUPABASE_SERVICE_ROLE_KEY` (**`ABSENT`** — mandatory for L2 cache, MCP token auth & admin DB calls in `src/lib/db.ts`; *not* called in `auth/callback/route.ts`), `GITHUB_TOKEN` (**`ABSENT`** — strongly recommended to avoid unauthenticated 60 req/hr limit in `src/lib/github.ts:144`), `DEEPSEEK_API_KEY` (**`PRESENT`**, validity unverified; `C.2J-B.15` Cloudflare API `2027-01-02T10:45Z`).
   - Recommended: `CLOUDFLARE_TURNSTILE_SECRET_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` *(without Upstash, rate limiting falls back to per-isolate memory)*.
   - Deferred / leave unset for beta: `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_SECRET`, `DODO_PAYMENTS_WEBHOOK_KEY`, `GITHUB_WEBHOOK_SECRET`, optional `RESEND_API_KEY` + `EMAIL_FROM`.
 - **`UNVERIFIED LIVE` — Non-secret vars (`wrangler.jsonc` & Cloudflare dashboard):**
@@ -137,7 +137,7 @@ WHERE n.nspname = 'public' AND c.relname = 'public_projects';
 
 ## 8. Post-Deployment Security Smoke Tests — `CURRENT LIVE BUILD FAILS`
 
-| Check | Required Result | Fresh Live Result (`2027-01-02T09:35Z`, v`#56`) |
+| Check | Required Result | Fresh Live Result (`2027-01-02T10:45Z`, v`#56`) |
 | :--- | :--- | :--- |
 | Normal unauthenticated `/api/projects` | **`401`** | `401` (`PASS`) |
 | Spoofed test headers (`x-test-user-id` / `x-mock-user-id`) on `/api/projects` | **`401`** | **`200` (`FAIL` — critical bypass)** |

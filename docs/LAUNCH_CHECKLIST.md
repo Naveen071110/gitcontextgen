@@ -1,7 +1,7 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2027-01-02` *(Phase `C.2J-B.16` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.55)*
-**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `52902d17f0a6c14f3d48c4760958242c0c88d598` (app tree identical to `6664e25`; `C.2J-B.16` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.17` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.56)*
+**Branch / Source Checkpoint:** `origin/fix/prelaunch-security` @ `8cc8b89e873e6328fea8bc046187b18346d13021` (app tree identical to `6664e25`; `C.2J-B.17` updates docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no DB mutation, deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
@@ -66,9 +66,9 @@ Audits freshly re-verified locally in Phase `0A` (`2026-12-30`; root `npm audit`
 - **`PENDING FOUNDER SIGN-OFF` — Root production (`5` findings):** `exceljs@4.4.0` (`high`, via `unzipper` + nested `uuid`), `unzipper@0.10.14` (`GHSA-2756-j7rr-9464`, `high`, CVSS `8.1`; current export uses `writeBuffer()` + `JSZip`), nested `node_modules/exceljs/node_modules/uuid@8.3.2` (`GHSA-w5hq-g745-h8pq`, `mod`, CVSS `7.5`; `cf-rule-ext-xform.js` calls zero-arg `uuidv4()` only; root `uuid` is `14.0.1`), `katex@0.16.47` (`GHSA-238p-pmpm-9mq7`, `low`; `engine.ts` emits `0` `$$` blocks, Mermaid enforces `securityLevel: 'strict'` & `throwOnError: true`), and `mermaid@11.16.1` (`low`, solely via `katex`). Reassess if XLSX import is ever added.
 - **`OPEN` — Root non-production (`6` findings):** OpenNext/Terser build chain (`4` `mod`: `terser` `GHSA-6jpm-p5cq-9q44`, CVSS `5.3`; suggested fix downgrades `@opennextjs/cloudflare` to `0.2.1` — breaking, do not apply), test-only `xlsx@0.18.5` (`1` `high`: `GHSA-4r6h-8v6p-xvw6` / `GHSA-5pgg-2g8v-p4x9`; no npm patch; actively used in `tests/export-utility.test.ts` on local buffers only), plus **`minimatch` (`GHSA-p9q2-3w37-w9wr`, `mod`, dev-only, `fix=true`)** identified in `C.2J-B.11`.
 
-## 3. Supabase Migrations and RLS Verification — `UNVERIFIED LIVE`
+## 3. Supabase Migrations and RLS Verification — `CONFIRMED EMPTY LIVE (C.2J-B.17, 2027-01-02T11:05Z)`
 
-All five migrations exist locally and match `supabase/schema.sql`. **Whether they are applied to the live Supabase project is `UNVERIFIED`.**
+Live `RepoAI` (`ACTIVE_HEALTHY`, Postgres `17.6.1.147`) inspected read-only via `supabase_mcp`: **`list_tables("public") = []`** and **`list_migrations = []`**. None of the base or hardening tables exist yet — running the `5` incremental migrations alone would fail. Apply consolidated [`supabase/schema.sql`](../supabase/schema.sql) first (after founder approval), then run the 4 RLS verification queries below.
 
 - **`PENDING LIVE` — Execute in order in Supabase Dashboard → SQL Editor:**
   1. [`supabase/migrations/202612120001_lock_cache_store.sql`](../supabase/migrations/202612120001_lock_cache_store.sql) — locks `cache_store`, removes `WITH CHECK (true)` on `subscribers`, enables RLS on 7 tables, creates `security_invoker` `public_projects`.

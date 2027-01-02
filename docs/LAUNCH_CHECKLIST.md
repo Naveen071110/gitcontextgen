@@ -1,25 +1,25 @@
 # Controlled-Beta Launch Checklist (`fix/prelaunch-security`)
 
-**Updated:** `2026-12-30` *(Phase `C.2J-B.12` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.51)*
-**Branch / Baseline HEAD:** `origin/fix/prelaunch-security` @ `6163085b97e87bc299ae24be5fa2cf74fe1594a7` (atop `7`-commit checkpoint `05ea5ba..849070c`; `C.2J-B.12` commits `README.md` + 4 governance/release docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
+**Updated:** `2027-01-02` *(Phase `C.2J-B.13` — authoritative source: [gitcontextgen_living_system_blueprint.md](../gitcontextgen_living_system_blueprint.md) §§4.38–4.52)*
+**Branch / Baseline HEAD:** `origin/fix/prelaunch-security` @ `78430ca85953475b8aa4b748dddf8e78bd7459c4` (atop `C.2J-B.10` `6163085` & `7`-commit checkpoint `05ea5ba..849070c`; `C.2J-B.13` commits `scripts/build-clean-worker.mjs` + 4 governance/release docs only; `28` excluded files preserved locally [`27` `.wrangler/` + `scripts/build-binaries.mjs`]; `origin/main` & `v1.0.1` untouched; **no deployment, tag, or npm publication occurred**)
 
 ## Overall Track Status (Keep Tracks Separate)
 
 | Track | Current Explicit Status | Summary |
 | :--- | :--- | :--- |
-| **Development checkpoint (`origin/fix/prelaunch-security`)** | **`COMPLETE AND PUSHED`** | `7`-commit checkpoint (`05ea5ba..849070c`), `C.2J-B.10` docs sync (`6163085`), and `C.2J-B.12` product `README.md` + §4.51 sync. Does **not** deploy Cloudflare Workers. |
-| **Milestone 1 — Founder live test (`workers.dev`, pre-`.com`)** | **`BLOCKED — NO DEPLOYMENT / LIVE DEPLOYMENT NO-GO`** | Fresh local verification (`tsc 0`, `eslint 0/359`, `npm test 13/13`, `12/12` standalone, `opennextjs-cloudflare build 0`) & TypeSafe Stage A (`1.9/4`) / B (`1.99/4`, `safe_to_deploy_now: 0.04`) both `pass_with_warnings`. **Active blockers:** live Worker is `2026-10-23` v`#56` (`GET /api/projects` spoofed `200` bypass); **`FOUNDER_TEST_USER_IDS`, `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_TOKEN` `VERIFIED ABSENT`** (`ALLOW_TEST_HEADERS` `VERIFIED ABSENT`); **`.open-next/cloudflare/next-env.mjs` bundled `.env.local` secrets — DO NOT DEPLOY current bundle**; **rotate `RESEND_API_KEY` immediately**; Supabase migrations/RLS & OAuth URLs `UNVERIFIED`; `keep-supabase-alive.yml` `disabled_inactivity`; `live_deepseek_api_unverified` (`0.98`). |
-| **Web application beta (`workers.dev`)** | **`NO-GO — NOT READY FOR BETA`** | Retains historical Phase `10D-A` `2026-12-28` live failures (not re-probed in `0A`–`C.2J-B.10`) plus historically stale `.open-next/worker.js`, `5` root prod / `11` root full advisories (`5` prod + `6` non-prod), untested browser-DOM Mermaid rendering (`DOMPurify`), separate Excel formula copy/paste/re-save risk, `12` standalone tests outside `tests/run-all.ts`, `359` ESLint warnings, deferred `C.2J-B.1` code backlog, and paid-only billing/entitlement work (`PAYMENTS_ENABLED=false`). Do **not** infer live deployment readiness from local tests or GitHub checkpoint push. |
+| **Development checkpoint (`origin/fix/prelaunch-security`)** | **`COMPLETE AND PUSHED`** | `7`-commit checkpoint (`05ea5ba..849070c`), `C.2J-B.10` docs sync (`6163085`), `C.2J-B.12` product `README.md` (`78430ca`), and `C.2J-B.13` isolated clean-build script + §4.52 sync. Does **not** deploy Cloudflare Workers. |
+| **Milestone 1 — Founder live test (`workers.dev`, pre-`.com`)** | **`PASS WITH WARNINGS — DEPLOYMENT STILL BLOCKED / NO-GO`** | `C.2J-B.13` verified isolated clean build `BUILD_ID=yxS7DQGUljdTkDIZV3Fqu` (`next-env.mjs` = `85` B empty `{}`, `0` secret hits across `1,459` files / `153` public, `tsc 0`, `eslint 0/359`, `npm test 13/13`, `12/12` standalone, TypeSafe Stage A `2.06/4`, B `1.99/4`, C `2.16/4` `pass_with_warnings`). **Active blockers:** live Worker re-verified `2027-01-02` as `2026-10-23` v`#56` (`GET /api/projects` spoofed `200` bypass); **`FOUNDER_TEST_USER_IDS`, `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_TOKEN` `VERIFIED ABSENT`** (`ALLOW_TEST_HEADERS` `VERIFIED ABSENT`); **rotate `RESEND_API_KEY` immediately**; tainted repo `.open-next/` still on disk (**DO NOT DEPLOY**); Supabase migrations/RLS & OAuth URLs `UNVERIFIED`; `keep-supabase-alive.yml` `disabled_inactivity`; `live_deepseek_api_unverified`. |
+| **Web application beta (`workers.dev`)** | **`NO-GO — NOT READY FOR BETA`** | Retains live `2027-01-02` failures on `2026-10-23` v`#56` plus `5` root prod / `11` root full advisories (`5` prod + `6` non-prod incl. `minimatch` `GHSA-p9q2-3w37-w9wr`), untested browser-DOM Mermaid rendering (`DOMPurify`), separate Excel formula copy/paste/re-save risk, `12` standalone tests outside `tests/run-all.ts`, `359` ESLint warnings, deferred `C.2J-B.1` code backlog, and paid-only billing/entitlement work (`PAYMENTS_ENABLED=false`). Do **not** infer live deployment readiness from local tests or GitHub checkpoint push. |
 | **MCP CLI local validation (`@gitcontextgen/core`)** | **`VALIDATED LOCALLY (WINDOWS) — PASS WITH WARNINGS`** | Separate deferred workstream. `0`/`0` MCP audits, `engines.node >=22.12.0`, `index.ts:378` fixed & re-frozen, `README.md:9` aligned, `23/23` 11-tool stdio checks (`verify-mcp-stdio-11tools.mjs` now committed in `88d0f8a`), and isolated Windows `npm pack` install test (`node:sqlite`, `67,814` B tarball). POSIX/Linux/macOS & remote GitHub tool path remain unverified. |
 | **MCP CLI npm publication (`@gitcontextgen/core`)** | **`NOT AUTHORIZED / DEFERRED`** | Local npm-only workflow hardened through Phase `10E.8F-B.2` and `scripts/verify-mcp-stdio-11tools.mjs` committed (`88d0f8a`), **but** release remains unpublished, externally gated, and decoupled from the web founder live test (`v1.0.1` tag points to older commit `01e234f`, `actionlint` not run, real CI unexecuted, GitHub `npm-release` reviewers/branch-protection/`NPM_TOKEN`/npm 2FA/registry state unverified). |
 | **Standalone binary distribution (`pkg`)** | **`DISABLED / BLOCKED`** | Raw Node 22 `pkg` executable crashes at runtime (`MODULE_NOT_FOUND`); experimental `esbuild` bundle silently falls back to `fallback_json`. Removed from active `.github/workflows/release.yml`; `scripts/build-binaries.mjs` remains excluded and untouched. |
 
 > [!CAUTION]
-> **Live Web Deployment Status (`https://repopulse-ai.singhnaveen360.workers.dev`, freshly verified `2026-12-30T18:20Z` in `C.2J-B.11`, Cloudflare deployment `a6c5d868` / `2026-10-23` v`#56`):**
+> **Live Web Deployment Status (`https://repopulse-ai.singhnaveen360.workers.dev`, freshly re-verified `2027-01-02T09:35:47Z` in `C.2J-B.13`, Cloudflare deployment `a6c5d868` / `2026-10-23` v`#56`):**
 > - Bare `GET /api/projects` returned `401`, **but spoofed `x-test-user-id` / `x-mock-user-id` headers returned `HTTP 200`** *(active live auth bypass on the `2026-10-23` build; fixed in committed source & stripped from built `middleware/handler.mjs`, **not yet deployed**; response body unread)*.
-> - `GET /api/analyze` returned `HTTP 400` (pre-`C.2I-B`); `/privacy` and `/terms` returned **`HTTP 404`**; `/opengraph-image` returned **`HTTP 500`**; `Content-Security-Policy` was **absent**; `/api/mcp` returned `HTTP 200` `text/html` (`32,202` B); `/api/keepalive` returned `200` (`auth`/`authHealth`/`storage` all `200`).
+> - `GET /api/analyze` returned `HTTP 400` (pre-`C.2I-B`); `/privacy` and `/terms` returned **`HTTP 404`**; `/opengraph-image` returned **`HTTP 500`**; `Content-Security-Policy` was **absent**; `/api/mcp` returned `HTTP 200` `text/html` (`32,202` B); `/api/keepalive` returned `200` (`durationMs: 711`, `healthy: true`, `authHealth: 200`).
 > - **`keep-supabase-alive.yml` is `disabled_inactivity` (last run `2026-12-23T20:58:21Z`).**
-> - **Deployment NOT executed in `C.2J-B.12`.** Never claim production readiness or successful live founder testing without direct evidence.
+> - **Deployment NOT executed in `C.2J-B.13`.** Never claim production readiness or successful live founder testing without direct evidence.
 
 ---
 
@@ -34,7 +34,7 @@ Goal: Verify the web app end-to-end with the founder's existing GitHub account o
 | **0.3** | Automated local checks (`tsc 0`, `npm run lint 0/359`, `npm test 13/13`, `12/12` standalone `EXIT=0`, `validate-rules 0`, `git diff --check 0`, `0` real secrets) + TypeSafe warnings (`C.2J-B.3` Stage C `3.08/4` `live_deepseek_api_unverified`; `C.2J-B.7` Stage B `3.39/4` / Stage C `blocking: 0.12`; `C.2J-B.7.1` Stage B `3.66/4` `pass_with_warnings` — NONE are clean `pass` verdicts). Browser-DOM Mermaid (`DOMPurify`) & live DeepSeek API remain untested. | **`COMPLETE WITH WARNINGS (LOCAL/MOCKED ONLY)`** |
 | **0.4** | Founder rotates **`RESEND_API_KEY`** (accidentally echoed in `C.2J-B.12` local scan) and sets `FOUNDER_TEST_USER_IDS`, `SUPABASE_SERVICE_ROLE_KEY`, and `GITHUB_TOKEN` via `npx wrangler secret put` (`ALLOW_TEST_HEADERS` verified **absent**; `DEEPSEEK_API_KEY` name present / validity unverified; Upstash Redis & Turnstile absent; `GEMINI_API_KEY` unused legacy). | **`BLOCKED — ABSENT / ROTATION REQUIRED`** |
 | **0.5** | Founder verifies Supabase migrations (`202612120001`–`202612190001`), RLS queries (Part A §3), GitHub OAuth `workers.dev/auth/callback` URL (Part A §5), and re-enables `keep-supabase-alive.yml` (`disabled_inactivity`). | **`UNVERIFIED LIVE / KEEP-ALIVE DISABLED`** |
-| **0.6** | Rebuild `npx opennextjs-cloudflare build` in a **clean env** (only `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYMENTS_ENABLED=false`, `CHANGELOG_ENABLED=false` — **NO `.env.local` private secrets** so `next-env.mjs` never embeds secrets; **DO NOT DEPLOY the `C.2J-B.12` local `.open-next/` bundle**), then deploy `npx wrangler deploy` once Steps `0.4–0.5` pass. | **`BLOCKED — CLEAN REBUILD REQUIRED`** |
+| **0.6** | Isolated clean build via `node scripts/build-clean-worker.mjs` (`git archive HEAD` + `npm ci` + allowlisted env, producing `85` B empty `next-env.mjs` — **NEVER deploy tainted repo `.open-next/`**). `C.2J-B.13` built & scanned `BUILD_ID=yxS7DQGUljdTkDIZV3Fqu` (`status: "PASS"`, `1,459` files, `0` secret hits; post-hardening `shell: false` build path not yet re-run end-to-end). Re-run from committed `HEAD` & deploy only once Steps `0.4–0.5` pass. | **`CLEAN BUILD VERIFIED (`C.2J-B.13`) — DEPLOY BLOCKED BY 0.4–0.5`** |
 | **0.7** | Execute live desktop + mobile (`390×844`) smoke test: bare/spoofed `/api/projects` `401`, `GET /api/analyze` `405` / `POST` `401`, `/privacy`/`/terms`/`/opengraph-image` `200`, CSP present, `/api/mcp` JSON, payment routes `503`, founder GitHub OAuth login, 1 live public-repo AI analysis (`engine: 'deepseek'`, zero provider leak in `CLAUDE.md`), non-founder denial, save/reload/delete project. | **`NOT EXECUTED`** |
 
 ---
@@ -64,7 +64,7 @@ Audits freshly re-verified locally in Phase `0A` (`2026-12-30`; root `npm audit`
 | Root full tree (`npm audit`) | **10** | **11** (`0` crit, `3` high, `6` mod, `2` low) | **`OPEN`** — `5` prod + **`6` non-prod** (`minimatch` `GHSA-p9q2-3w37-w9wr` [`mod`, dev-only, `fix=true`], `4` OpenNext/Terser `mod`, `1` test-only `xlsx@0.18.5` `high`) |
 
 - **`PENDING FOUNDER SIGN-OFF` — Root production (`5` findings):** `exceljs@4.4.0` (`high`, via `unzipper` + nested `uuid`), `unzipper@0.10.14` (`GHSA-2756-j7rr-9464`, `high`, CVSS `8.1`; current export uses `writeBuffer()` + `JSZip`), nested `node_modules/exceljs/node_modules/uuid@8.3.2` (`GHSA-w5hq-g745-h8pq`, `mod`, CVSS `7.5`; `cf-rule-ext-xform.js` calls zero-arg `uuidv4()` only; root `uuid` is `14.0.1`), `katex@0.16.47` (`GHSA-238p-pmpm-9mq7`, `low`; `engine.ts` emits `0` `$$` blocks, Mermaid enforces `securityLevel: 'strict'` & `throwOnError: true`), and `mermaid@11.16.1` (`low`, solely via `katex`). Reassess if XLSX import is ever added.
-- **`OPEN` — Root non-production (`6` findings — `5` historical + `1` newly surfaced moderate dev-only advisory pending package identification):** OpenNext/Terser build chain (`4` `mod`: `terser` `GHSA-6jpm-p5cq-9q44`, CVSS `5.3`; suggested fix downgrades `@opennextjs/cloudflare` to `0.2.1` — breaking, do not apply), test-only `xlsx@0.18.5` (`1` `high`: `GHSA-4r6h-8v6p-xvw6` / `GHSA-5pgg-2g8v-p4x9`; no npm patch; actively used in `tests/export-utility.test.ts` on local buffers only), plus `1` moderate dev-only finding introduced between historical `10` and Phase `0A` `11` *(specific package name not yet inspected)*.
+- **`OPEN` — Root non-production (`6` findings):** OpenNext/Terser build chain (`4` `mod`: `terser` `GHSA-6jpm-p5cq-9q44`, CVSS `5.3`; suggested fix downgrades `@opennextjs/cloudflare` to `0.2.1` — breaking, do not apply), test-only `xlsx@0.18.5` (`1` `high`: `GHSA-4r6h-8v6p-xvw6` / `GHSA-5pgg-2g8v-p4x9`; no npm patch; actively used in `tests/export-utility.test.ts` on local buffers only), plus **`minimatch` (`GHSA-p9q2-3w37-w9wr`, `mod`, dev-only, `fix=true`)** identified in `C.2J-B.11`.
 
 ## 3. Supabase Migrations and RLS Verification — `UNVERIFIED LIVE`
 
@@ -123,19 +123,12 @@ WHERE n.nspname = 'public' AND c.relname = 'public_projects';
 - **`UNVERIFIED LIVE` — Supabase GitHub Provider & GitHub OAuth App:** Enabled with matching Client ID/Secret; Homepage URL `https://repopulse-ai.singhnaveen360.workers.dev`; Callback URL `https://<YOUR-SUPABASE-PROJECT-REF>.supabase.co/auth/v1/callback`.
 - **`PASS (static + live redirect check)` — Scope & redirect pinning:** Source requests `read:user` only, `0` `provider_token` hits in `src/`, and live `/auth/callback?next=//evil.example` with spoofed `X-Forwarded-Host` returned `307` pinned to `workers.dev`. *(Pre-existing users retain older grants until re-authorized; private repos remain deferred.)*
 
-## 6. Fresh OpenNext Build — `REQUIRED (EXISTING ARTIFACT IS STALE)`
+## 6. Clean Isolated OpenNext Build — `VERIFIED (C.2J-B.13) / TAINTED REPO .open-next/ STILL ON DISK`
 
 > [!WARNING]
-> Local `.open-next/worker.js` (`2,203` B, `2026-12-21T17:38:37Z`) matches `@opennextjs/cloudflare` `1.21.2`'s static template file byte-for-byte (`3a1997b35e2c...`; install mtime, not staleness). However, the `C.2J-B.12` local build (`BUILD_ID=De8VH4296_-kLBQlIO12t`) compiled `.env.local` private runtime secrets (`DEEPSEEK_API_KEY`, `GITHUB_TOKEN`, `RESEND_API_KEY`, `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`) into `.open-next/cloudflare/next-env.mjs`. **DO NOT deploy that local bundle** — rotate **`RESEND_API_KEY`** immediately and run the production build in a **clean env** without `.env.local` private secrets.
+> Repo `.open-next/cloudflare/next-env.mjs` (`1,768` B, from `C.2J-B.12`) compiled `.env.local` private runtime secrets (`DEEPSEEK_API_KEY`, `GITHUB_TOKEN`, `RESEND_API_KEY`, `DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`). **DO NOT deploy repo `.open-next/`** — rotate **`RESEND_API_KEY`** immediately. Always run **`node scripts/build-clean-worker.mjs`** (never raw `opennextjs-cloudflare build` while `.env.local` exists locally).
 
-- **`PENDING`:** On Node `>=22.13.0` (Linux/WSL recommended by OpenNext), run:
-  ```bash
-  cd mcp-server && npm run build && cd ..
-  node scripts/verify-mcp-stdio-11tools.mjs
-  npx tsc --noEmit && npm run lint && npm test
-  npx opennextjs-cloudflare build
-  ```
-- **`PENDING`:** Verify fresh `.open-next/worker.js` timestamp, `36` App Router routes (`22` prerendered pages), and zero secrets / zero TypeSafe references in `.next/static` and `.open-next/assets`.
+- **`PASS WITH WARNINGS (C.2J-B.13)`:** Isolated clean build of `78430ca` completed (`C:\Users\singh\AppData\Local\Temp\gcg-clean-build-78430ca-2027-01-02T09-48-14-641Z`, `BUILD_ID=yxS7DQGUljdTkDIZV3Fqu`, `next-env.mjs` = `85` B empty `{}`, `0` secret matches across `1,459` files / `153` public, `0` regex hits, `anonKeyJwtIsServiceRole: false`, middleware test-header DCE confirmed, `over25MiB: 0`). Post-hardening `shell: false` `npm-cli.js` path has not yet been re-run end-to-end; re-run `node scripts/build-clean-worker.mjs` from committed `HEAD` immediately before any approved deploy.
 
 ## 7. Web Deployment Authorization — `NOT AUTHORIZED`
 
@@ -144,18 +137,18 @@ WHERE n.nspname = 'public' AND c.relname = 'public_projects';
 
 ## 8. Post-Deployment Security Smoke Tests — `CURRENT LIVE BUILD FAILS`
 
-| Check | Required Result | Phase 10D-A Live Result (`2026-12-28`, not re-probed) |
+| Check | Required Result | Fresh Live Result (`2027-01-02T09:35Z`, v`#56`) |
 | :--- | :--- | :--- |
 | Normal unauthenticated `/api/projects` | **`401`** | `401` (`PASS`) |
 | Spoofed test headers (`x-test-user-id` / `x-mock-user-id`) on `/api/projects` | **`401`** | **`200` (`FAIL` — critical bypass)** |
-| Unauthenticated `GET /api/analyze` | **`405` (`Allow: POST`)** | Not probed (`C.2I-B` local change) |
-| Unauthenticated `POST /api/analyze` | **`401`** | Not probed (`C.2I-B` local change) |
+| Unauthenticated `GET /api/analyze` | **`405` (`Allow: POST`)** | **`400` (`FAIL` — pre-`C.2I-B`)** |
+| Unauthenticated `POST /api/analyze` | **`401`** | Not re-probed (`C.2I-B` local) |
 | `/privacy` | **`200`** | **`404` (`FAIL`)** |
 | `/terms` | **`200`** | **`404` (`FAIL`)** |
 | `/opengraph-image` | **`200`** | **`500` (`FAIL`)** |
 | `/api/mcp` | **Expected JSON response** | **`200` HTML (`FAIL`)** |
 | `Content-Security-Policy` (CSP) | **Present** | **Absent (`FAIL`)** |
-| OAuth callback redirect (w/ spoofed `X-Forwarded-Host`) | **Pinned to `APP_ORIGIN`** | `307` pinned to `workers.dev` (`PASS`) |
+| OAuth callback redirect (w/ spoofed `X-Forwarded-Host`) | **Pinned to `APP_ORIGIN`** | `307` pinned to `workers.dev` (`PASS`, `2026-12-30`) |
 
 ```bash
 APP_URL="https://repopulse-ai.singhnaveen360.workers.dev"

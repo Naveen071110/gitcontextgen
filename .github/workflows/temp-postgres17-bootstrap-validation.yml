@@ -6,6 +6,12 @@ name: Temporary B.22 PostgreSQL 17 Bootstrap Validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/prelaunch-security
+    paths:
+      - .github/workflows/temp-postgres17-bootstrap-validation.yml
+      - scripts/temp-b22-pg17-validate.py
 
 permissions:
   contents: read
